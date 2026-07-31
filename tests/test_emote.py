@@ -9,6 +9,7 @@ from campaign_rpg_engine.emote_phrasing import (
     emote_target_phrase_for_actor,
     emote_target_phrase_for_witness,
     emote_target_phrase_neutral,
+    normalize_emote_verb,
 )
 from campaign_rpg_engine.llm.prompt import build_compound_prompt
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
@@ -54,6 +55,29 @@ def test_emote_without_target():
     area = create_initial_area()
     agent = area.get_agent()
     outcome = emote(agent, area, "", "nodded")
+    assert outcome.result == "[emote] Explorer nodded."
+    assert outcome.passive_result == "[emote] Explorer nodded."
+
+
+def test_normalize_emote_verb_strips_leading_name_and_periods():
+    assert normalize_emote_verb("Explorer", "nodded") == "nodded"
+    assert normalize_emote_verb("Explorer", "nodded.") == "nodded"
+    assert normalize_emote_verb("Explorer", "nodded..") == "nodded"
+    assert normalize_emote_verb("Explorer", "Explorer nodded") == "nodded"
+    assert normalize_emote_verb("Explorer", "Explorer nodded.") == "nodded"
+    assert normalize_emote_verb("Explorer", "explorer NODDED..") == "NODDED"
+    assert normalize_emote_verb("Explorer", "Explorer Explorer waved.") == "waved"
+    assert normalize_emote_verb("Sir Reginald", "Sir Reginald bowed deeply.") == (
+        "bowed deeply"
+    )
+    # Do not strip name prefixes inside longer words.
+    assert normalize_emote_verb("Ann", "Annoyed look.") == "Annoyed look"
+
+
+def test_emote_dedupes_leading_name_in_verb():
+    area = create_initial_area()
+    agent = area.get_agent()
+    outcome = emote(agent, area, "", "Explorer nodded..")
     assert outcome.result == "[emote] Explorer nodded."
     assert outcome.passive_result == "[emote] Explorer nodded."
 

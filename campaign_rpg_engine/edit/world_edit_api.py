@@ -175,8 +175,13 @@ def create_agent_in_area(
     is_player: bool | None = None,
     memory: Memory | None = None,
     allow_duplicate_name: bool = False,
+    agent_id: str | None = None,
 ) -> tuple[Agent | None, str]:
-    """Create an agent with the same rules as ``create-agent`` CLI."""
+    """Create an agent with the same rules as ``create-agent`` CLI.
+
+    When *agent_id* is set, that id is used as-is (caller must ensure it is free
+    in the session). Otherwise a fresh id is generated for *area*.
+    """
     if not name.strip():
         return None, "Missing required field: name"
     if agent_name_conflicts_with_commands(name):
@@ -228,9 +233,17 @@ def create_agent_in_area(
         if speed_err:
             return None, speed_err
 
-    agent_id = generate_agent_id(area, name)
+    if agent_id is not None:
+        resolved_id = agent_id.strip()
+        if not resolved_id.startswith("agent_"):
+            return None, "Agent id must start with 'agent_'."
+        if area.get_agent_by_id(resolved_id) is not None:
+            return None, f"Agent id {resolved_id!r} already exists."
+    else:
+        resolved_id = generate_agent_id(area, name)
+
     agent = Agent(
-        id=agent_id,
+        id=resolved_id,
         name=name,
         personality=personality,
         position=position,
@@ -249,7 +262,7 @@ def create_agent_in_area(
     area.add_agent(agent)
     module_note = f" {format_memory_module_label(memory.module)}"
     return agent, (
-        f'Created agent {agent_id} "{name}" at {position}.{module_note}'
+        f'Created agent {resolved_id} "{name}" at {position}.{module_note}'
         f" Use 'agents' or 'list' to see all agent ids."
     )
 

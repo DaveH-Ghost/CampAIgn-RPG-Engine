@@ -145,3 +145,39 @@ def test_spawn_rejects_wrong_kind(session: Session) -> None:
     template = export_object_template(obj)
     result = spawn_agent_from_template(session, template, (0, 0))
     assert not result.ok
+
+
+def test_export_agent_preserve_id_includes_id(session: Session) -> None:
+    created = session.create_agent(name="Unique", position=(1, 1), personality=".")
+    agent = created.agent
+    assert agent is not None
+    template = export_agent_template(agent, preserve_id=True)
+    assert template.get("preserve_id") is True
+    assert template.get("id") == agent.id
+
+
+def test_spawn_agent_preserve_id_reuses_id(session: Session) -> None:
+    created = session.create_agent(name="Mara", position=(1, 1), personality=".")
+    agent = created.agent
+    assert agent is not None
+    original_id = agent.id
+    template = export_agent_template(agent, preserve_id=True, include_memory=True)
+    agent.memory.mark_looked_at("agent_other_01")
+
+    # Remove original so the id is free, then spawn with preserved id.
+    assert session.delete_agent(original_id).ok
+    placed = spawn_agent_from_template(session, template, (2, 2))
+    assert placed.ok and placed.agent is not None
+    assert placed.agent.id == original_id
+
+
+def test_spawn_agent_preserve_id_rejects_duplicate(session: Session) -> None:
+    created = session.create_agent(name="Pip", position=(1, 1), personality=".")
+    agent = created.agent
+    assert agent is not None
+    template = export_agent_template(agent, preserve_id=True)
+
+    placed = spawn_agent_from_template(session, template, (3, 3))
+    assert not placed.ok
+    assert "already exists" in placed.message
+    assert session.get_agent(agent.id) is agent

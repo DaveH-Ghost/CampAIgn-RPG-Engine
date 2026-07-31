@@ -4,7 +4,7 @@ Grid-based LLM agent simulation engine: multi-area worlds, compound turns (move 
 
 **License:** [MIT](LICENSE) — open source.
 
-**Current version:** **1.7.4** — Patch on 1.7.3 (verb pathing + `area_event`): prompt token budgets and test hardening. See [changelog index](docs/changelog/README.md).
+**Current version:** **1.7.6** — Emote phrasing cleanup (strip leading actor name / trailing periods). See [changelog index](docs/changelog/README.md).
 
 ## Quick start
 

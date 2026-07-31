@@ -239,11 +239,61 @@ def test_edit_agent_rejects_display_name():
     assert "require agent id" in result.message
 
 
-def test_delete_agent_rejects_last_agent():
+def test_delete_agent_by_id_can_empty_area():
+    """Area helper may remove the last agent in that area (session enforces last-in-session)."""
     area = create_initial_area()
     result = delete_agent_by_id(area, "agent_01")
+    assert result.ok
+    assert area.get_agent_by_id("agent_01") is None
+    assert area.agents == []
+
+
+def test_session_delete_rejects_last_agent_in_session():
+    from campaign_rpg_engine import Session, load_profile
+
+    session = Session.from_profile(load_profile("default_compound"))
+    result = session.delete_agent("agent_01")
     assert not result.ok
-    assert "last agent" in result.message
+    assert "last agent in the session" in result.message
+    assert session.get_agent("agent_01") is not None
+
+
+def test_session_delete_last_agent_in_area_reassigns_elsewhere():
+    from campaign_rpg_engine import Area, Session, load_profile
+
+    session = Session.from_profile(load_profile("default_compound"))
+    session.areas["hall"] = Area(area_description="A hall.")
+    session.create_agent(
+        name="Guard",
+        position=(0, 0),
+        personality="watches",
+        area_id="hall",
+    )
+    guard = session.areas["hall"].get_agent_by_id("agent_guard_01")
+    assert guard is not None
+    assert session.active_agent_id == "agent_01"
+
+    result = session.delete_agent("agent_01")
+    assert result.ok
+    assert session.get_agent("agent_01") is None
+    assert session.areas["room"].agents == []
+    assert session.active_agent_id == guard.id
+    assert "Active agent: Guard" in result.message
+
+
+def test_session_delete_prefers_same_area_for_active():
+    from campaign_rpg_engine import Session, load_profile
+
+    session = Session.from_profile(load_profile("default_compound"))
+    session.create_agent(name="Goblin", position=(0, 0), personality="x")
+    goblin = session.area.get_agent_by_id("agent_goblin_01")
+    assert goblin is not None
+    session.set_active_agent("agent_01")
+
+    result = session.delete_agent("agent_01")
+    assert result.ok
+    assert session.active_agent_id == goblin.id
+    assert "Active agent: Goblin" in result.message
 
 
 def test_session_edit_agent_rename_updates_lookup():

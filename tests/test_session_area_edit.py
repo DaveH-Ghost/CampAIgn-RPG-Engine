@@ -71,13 +71,50 @@ def test_delete_empty_area():
     assert "closet" not in session.areas
 
 
-def test_delete_area_with_agents_rejected():
+def test_delete_area_clears_objects_and_agents_when_agents_elsewhere():
+    session = Session.from_default()
+    session.create_area("wing", description="Empty wing.")
+    created = session.create_agent(
+        name="Spare",
+        position=(0, 0),
+        personality="Quiet.",
+        area_id="wing",
+    )
+    assert created.ok, created.message
+
+    room = session.areas["room"]
+    assert room.agents
+    assert room.get_objects()
+
+    result = session.delete_area("room")
+    assert result.ok, result.message
+    assert "room" not in session.areas
+    assert session.get_agent("Spare") is not None
+
+
+def test_delete_area_with_only_session_agents_rejected():
     session = Session.from_default()
     session.create_area("wing", description="Empty wing.")
     session.set_active_area("room")
     result = session.delete_area("room")
     assert not result.ok
-    assert "agent" in result.message.lower()
+    assert "only agent" in result.message.lower()
+    assert "room" in session.areas
+
+
+def test_delete_area_with_objects_only():
+    session = Session.from_default()
+    session.create_area("wing", description="Empty wing.")
+    # Move the only agent out of room, leave objects behind.
+    explorer = session.areas["room"].agents[0]
+    moved = session.edit_agent(explorer.id, area_id="wing", position=(0, 0))
+    assert moved.ok, moved.message
+    assert session.areas["room"].agents == []
+    assert session.areas["room"].get_objects()
+
+    result = session.delete_area("room")
+    assert result.ok, result.message
+    assert "room" not in session.areas
 
 
 def test_delete_last_area_rejected():

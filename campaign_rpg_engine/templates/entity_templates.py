@@ -49,8 +49,13 @@ def export_object_template(obj: Object) -> dict[str, Any]:
     }
 
 
-def export_agent_template(agent: Agent, *, include_memory: bool = False) -> dict[str, Any]:
-    """Export a portable agent template (no id or position)."""
+def export_agent_template(
+    agent: Agent,
+    *,
+    include_memory: bool = False,
+    preserve_id: bool = False,
+) -> dict[str, Any]:
+    """Export a portable agent template (position omitted; id optional)."""
     data: dict[str, Any] = {
         "template_version": TEMPLATE_VERSION,
         "kind": "agent",
@@ -66,7 +71,10 @@ def export_agent_template(agent: Agent, *, include_memory: bool = False) -> dict
         "memory_module": agent.memory.module_id,
         "private_data": agent.private_data,
         "include_memory": include_memory,
+        "preserve_id": bool(preserve_id),
     }
+    if preserve_id:
+        data["id"] = agent.id
     if include_memory:
         data["memory"] = {
             "looked_at": sorted(agent.memory.looked_at),
@@ -98,6 +106,10 @@ def validate_template(data: dict[str, Any]) -> str | None:
             mid = memory.get("module_id")
             if mid and not is_module_loaded(mid):
                 return unknown_memory_module_message(mid)
+        if data.get("preserve_id"):
+            saved_id = str(data.get("id") or "").strip()
+            if not saved_id.startswith("agent_"):
+                return "Unique agent template requires a saved id starting with 'agent_'."
     try:
         validate_template_handlers(data)
     except ValueError as exc:
@@ -204,7 +216,12 @@ def spawn_agent_from_template(
     *,
     area_id: str | None = None,
 ) -> WorldMutationResult:
-    """Place a new agent from a template (always generates a fresh agent id)."""
+    """Place a new agent from a template.
+
+    By default generates a fresh agent id. When ``preserve_id`` is true on the
+    template, the saved ``id`` is reused; if that id already exists in the
+    session, spawn fails without creating an agent.
+    """
     err = validate_template(template)
     if err:
         return WorldMutationResult(ok=False, message=err)
@@ -214,6 +231,24 @@ def spawn_agent_from_template(
     area, area_err = session._resolve_edit_area(area_id)
     if area is None:
         return WorldMutationResult(ok=False, message=area_err or "Unknown area.")
+
+    preserve_id = bool(template.get("preserve_id"))
+    requested_id: str | None = None
+    if preserve_id:
+        requested_id = str(template.get("id") or "").strip()
+        if not requested_id.startswith("agent_"):
+            return WorldMutationResult(
+                ok=False,
+                message="Unique agent template is missing a valid saved id.",
+            )
+        if session.get_agent(requested_id) is not None:
+            return WorldMutationResult(
+                ok=False,
+                message=(
+                    f"Agent id {requested_id!r} already exists in this session. "
+                    "Cannot load a unique agent with a duplicate id."
+                ),
+            )
 
     memory_block = template.get("memory")
     memory: Memory | None = None
@@ -249,6 +284,7 @@ def spawn_agent_from_template(
         is_player=is_player,
         memory=memory,
         allow_duplicate_name=True,
+        agent_id=requested_id,
     )
     resolved_area = area_id or session.active_area_id
     if agent is None:

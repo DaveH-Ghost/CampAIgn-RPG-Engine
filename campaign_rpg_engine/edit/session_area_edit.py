@@ -207,7 +207,11 @@ def edit_area_in_session(
 
 
 def delete_area_by_id(session: Session, area_id: str) -> AreaMutationResult:
-    """Remove an empty area. Fails if it is the last area or has entities."""
+    """Remove an area after clearing its objects and agents.
+
+    Fails if it is the last area, or if every remaining session agent is in
+    this area (the last agent in the session cannot be deleted).
+    """
     cleaned = area_id.strip()
     if not cleaned:
         return AreaMutationResult(ok=False, message="Usage: delete-area <area_id>")
@@ -225,18 +229,42 @@ def delete_area_by_id(session: Session, area_id: str) -> AreaMutationResult:
         )
 
     area = session.areas[cleaned]
-    if area.agents:
-        names = ", ".join(a.name for a in area.agents)
+    agents_elsewhere = sum(
+        len(other.agents)
+        for other_id, other in session.areas.items()
+        if other_id != cleaned
+    )
+    if area.agents and agents_elsewhere == 0:
         return AreaMutationResult(
             ok=False,
-            message=f"Area {cleaned!r} still has agent(s): {names}. Move or delete them first.",
+            message=(
+                f"Cannot delete area {cleaned!r}: it holds the only agent(s) "
+                "in the session. Move an agent to another area (or create one "
+                "there) first."
+            ),
         )
-    if area.get_objects():
-        names = ", ".join(o.name for o in area.get_objects())
-        return AreaMutationResult(
-            ok=False,
-            message=f"Area {cleaned!r} still has object(s): {names}. Delete them first.",
-        )
+
+    for obj in list(area.get_objects()):
+        result = session.delete_object(obj.id)
+        if not result.ok:
+            return AreaMutationResult(
+                ok=False,
+                message=(
+                    f"Could not remove object {obj.id!r} before deleting area "
+                    f"{cleaned!r}: {result.message}"
+                ),
+            )
+
+    for agent in list(area.agents):
+        result = session.delete_agent(agent.id)
+        if not result.ok:
+            return AreaMutationResult(
+                ok=False,
+                message=(
+                    f"Could not remove agent {agent.id!r} before deleting area "
+                    f"{cleaned!r}: {result.message}"
+                ),
+            )
 
     del session.areas[cleaned]
     if session.active_area_id == cleaned:

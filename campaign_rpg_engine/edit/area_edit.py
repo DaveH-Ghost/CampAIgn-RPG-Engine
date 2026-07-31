@@ -879,7 +879,11 @@ def edit_agent_from_args(area: Area, arg: str) -> EditAgentResult:
 
 
 def delete_agent_by_id(area: Area, agent_id: str) -> DeleteAgentResult:
-    """Delete an agent by id. Rejects deleting the last agent."""
+    """Delete an agent by id from *area*.
+
+    Session-level “last agent” policy lives on ``Session.delete_agent`` so an
+    area may be emptied when other agents remain elsewhere in the session.
+    """
     agent_id = agent_id.strip()
     if not agent_id:
         return DeleteAgentResult(ok=False, message="Usage: delete-agent <id>")
@@ -897,12 +901,6 @@ def delete_agent_by_id(area: Area, agent_id: str) -> DeleteAgentResult:
         return DeleteAgentResult(
             ok=False,
             message=f"Agent '{agent_id}' not found. Use 'agents' or 'list' to look up ids.",
-        )
-
-    if len(area.agents) <= 1:
-        return DeleteAgentResult(
-            ok=False,
-            message="Cannot delete the last agent in the area.",
         )
 
     area.remove_agent(agent_id)

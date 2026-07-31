@@ -9,6 +9,7 @@ from campaign_rpg_engine.emote_phrasing import (
     emote_target_phrase_for_actor,
     emote_target_phrase_neutral,
     format_emote_line,
+    normalize_emote_verb,
 )
 
 
@@ -18,7 +19,7 @@ def emote(agent: Agent, area: Area, target: str, action_name: str) -> ActionOutc
     Both actor ``result`` and witness ``passive_result`` are third-person and
     tagged with ``[emote]`` so models treat the beat as cosmetic roleplay.
     """
-    verb = action_name.strip()
+    verb = normalize_emote_verb(agent.name, action_name)
     target_id = (target or "").strip()
     if not target_id:
         line = format_emote_line(agent.name, verb, "")

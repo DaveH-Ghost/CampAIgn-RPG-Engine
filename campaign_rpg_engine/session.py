@@ -790,6 +790,24 @@ class Session:
             return None
         return area.agents[0]
 
+    def _pick_fallback_active_agent(
+        self,
+        *,
+        prefer_area_id: str | None = None,
+    ) -> Agent | None:
+        """Choose a remaining agent, preferring one in *prefer_area_id* when set."""
+        if prefer_area_id is not None:
+            fallback = self._first_agent_in_area(prefer_area_id)
+            if fallback is not None:
+                return fallback
+        for area_id in sorted(self.areas):
+            if area_id == prefer_area_id:
+                continue
+            fallback = self._first_agent_in_area(area_id)
+            if fallback is not None:
+                return fallback
+        return None
+
     def _resolve_edit_area(self, area_id: str | None) -> tuple[Area | None, str | None]:
         resolved = area_id or self.active_area_id
         area = self.areas.get(resolved)
@@ -914,18 +932,47 @@ class Session:
         return result
 
     def delete_agent(self, agent_id: str) -> WorldMutationResult:
-        delete_result = delete_agent_by_id(self.area, agent_id.strip())
+        cleaned = agent_id.strip()
+        if not cleaned:
+            return WorldMutationResult(ok=False, message="Usage: delete-agent <id>")
+
+        located_area_id = self.agent_area.get(cleaned)
+        area: Area | None = None
+        if located_area_id is not None:
+            area = self.areas.get(located_area_id)
+        if area is None or area.get_agent_by_id(cleaned) is None:
+            # Fallback scan (keeps delete working if agent_area is stale).
+            area = None
+            located_area_id = None
+            for area_id, candidate in self.areas.items():
+                if candidate.get_agent_by_id(cleaned) is not None:
+                    located_area_id = area_id
+                    area = candidate
+                    break
+        if area is None or located_area_id is None:
+            return WorldMutationResult(
+                ok=False,
+                message=(
+                    f"Agent '{cleaned}' not found. Use 'agents' or 'list' to look up ids."
+                ),
+            )
+
+        total_agents = sum(len(a.agents) for a in self.areas.values())
+        if total_agents <= 1:
+            return WorldMutationResult(
+                ok=False,
+                message="Cannot delete the last agent in the session.",
+            )
+
+        delete_result = delete_agent_by_id(area, cleaned)
         message = delete_result.message
         deleted_agent = delete_result.deleted_agent
         if delete_result.ok and deleted_agent is not None:
             self._unregister_agent(deleted_agent)
             if self.active_agent_id == deleted_agent.id:
-                fallback = self._first_agent_in_area(self.active_area_id)
-                if fallback is None:
-                    for aid in self.areas:
-                        fallback = self._first_agent_in_area(aid)
-                        if fallback is not None:
-                            break
+                fallback = self._pick_fallback_active_agent(
+                    prefer_area_id=located_area_id,
+                )
                 if fallback is None:
                     return WorldMutationResult(
                         ok=False,
