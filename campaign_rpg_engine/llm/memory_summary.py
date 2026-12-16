@@ -77,7 +77,16 @@ def build_rolling_summary_prompt(
     personality: str = "",
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
+    fact_focused: bool = False,
 ) -> str:
+    """
+    Build the rolling-summary prompt.
+
+    ``fact_focused=False`` (rolling_summary, affinity): the original prompt.
+    ``fact_focused=True`` (affinity_2): lasting facts only, no coordinates or
+    moment-to-moment positions, formatted as a key-facts bullet list plus a
+    "Recently:" paragraph, aiming for about 800-1200 characters.
+    """
     prior = (
         previous_summary.strip()
         if previous_summary.strip()
@@ -88,6 +97,44 @@ def build_rolling_summary_prompt(
         appearance=appearance,
         other_agents=other_agents,
     )
+    if fact_focused:
+        target_hi = min(1200, max_chars)
+        target_lo = min(800, target_hi)
+        return f"""You maintain a rolling memory summary for {agent_name} in a grid-area simulation.
+
+{identity}
+
+Update the agent's memory summary by merging:
+1. The previous summary (if any)
+2. The new turn batch below
+
+Focus on LASTING facts the agent would need later: goals and stakes (what is being
+won or lost), outcomes of important actions (what was eaten, found, won, lost),
+who said or did what that mattered, promises, accusations, agreements, open
+questions, and relationships. Leave out grid coordinates such as (2, 3) and
+moment-to-moment positions or movement ("moved to", "is now at"); mention a place
+only if it matters for a lasting fact, and then by name.
+
+Format the summary exactly like this:
+Key facts:
+- <lasting fact>
+- <lasting fact>
+Recently: <one short paragraph about the latest developments>
+
+Rules:
+- Write in second person ("You…") or neutral past tense about {agent_name}.
+- Match pronouns and gendered language to the personality and appearance above.
+- Aim for about {target_lo}-{target_hi} characters in total; merge or drop older minor details to stay near that.
+- The summary must be at most {max_chars} characters, any information beyond that will be truncated.
+- Do not invent events not present in the inputs.
+- Respond with ONLY the updated summary text — no JSON, labels other than the headings above, or markdown.
+
+Previous summary:
+{prior}
+
+New turns to merge:
+{batch_text}
+""".strip()
     return f"""You maintain a rolling memory summary for {agent_name} in a grid-area simulation.
 
 {identity}
@@ -125,6 +172,7 @@ def generate_rolling_summary(
     personality: str = "",
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
+    fact_focused: bool = False,
 ) -> str:
     """Call the LLM to produce an updated rolling summary (plain-text response)."""
     prompt = build_rolling_summary_prompt(
@@ -135,6 +183,7 @@ def generate_rolling_summary(
         personality=personality,
         appearance=appearance,
         other_agents=other_agents,
+        fact_focused=fact_focused,
     )
     raw_output: str | None = None
     turn = turn_number or 0

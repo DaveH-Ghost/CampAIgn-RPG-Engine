@@ -159,6 +159,10 @@ class AffinityModule(RollingSummaryModule):
         """Extra keyword arguments for Call B (subclass hook; none by default)."""
         return {}
 
+    def _summary_generator_options(self) -> dict[str, Any]:
+        """Extra keyword arguments for Call A (subclass hook; none by default)."""
+        return {}
+
     def ensure_ready_for_turn(self) -> None:
         self._consolidation_runner.ensure_ready(
             run=self._run_affinity_consolidation,
@@ -185,6 +189,7 @@ class AffinityModule(RollingSummaryModule):
                 max_chars=self.max_summary_chars,
                 turn_number=snapshot.turn_number,
                 **identity,
+                **self._summary_generator_options(),
             )
 
         def run_b() -> list[dict[str, Any]]:

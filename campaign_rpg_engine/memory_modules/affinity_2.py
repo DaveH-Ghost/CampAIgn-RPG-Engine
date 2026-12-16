@@ -136,6 +136,9 @@ class Affinity2Module(AffinityModule):
     def _affinity_generator_options(self) -> dict[str, Any]:
         return {"merge_summaries": True, "second_person": True}
 
+    def _summary_generator_options(self) -> dict[str, Any]:
+        return {"fact_focused": True}
+
     # ------------------------------------------------------------------
     # Candidates (interaction-gated)
     # ------------------------------------------------------------------

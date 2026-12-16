@@ -11,6 +11,7 @@ from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.area_edit import create_agent_from_args
 from campaign_rpg_engine.llm.affinity_update import build_affinity_update_prompt
 from campaign_rpg_engine.llm.client import concurrent_llm_calls_enabled, set_concurrent_llm_calls
+from campaign_rpg_engine.llm.memory_summary import build_rolling_summary_prompt
 from campaign_rpg_engine.memory import Memory
 from campaign_rpg_engine.memory_modules.affinity import AffinityModule
 from campaign_rpg_engine.memory_modules.affinity_2 import (
@@ -499,3 +500,50 @@ def test_honors_concurrent_calls_setting(concurrent: bool):
         assert mod.summary == "Chronicle v1"
     finally:
         set_concurrent_llm_calls(previous)
+
+
+# --- fact-focused rolling summary ---------------------------------------------
+
+
+def test_call_a_requests_fact_focused_summary():
+    calls = _Calls()
+    mod = _module(calls)
+    mod.record_turn(_turn(1), _ctx(1))
+    mod.record_turn(_turn(2), _ctx(2))
+    assert calls.summary[0]["fact_focused"] is True
+    prompt = build_rolling_summary_prompt(
+        agent_name=OWNER,
+        previous_summary="",
+        batch_text="Turn 1: x",
+        max_chars=mod.max_summary_chars,
+        fact_focused=True,
+    )
+    assert "Focus on LASTING facts" in prompt
+    assert "Leave out grid coordinates" in prompt
+    assert "Key facts:" in prompt
+    assert "Recently:" in prompt
+    assert "Aim for about 800-1200 characters" in prompt
+    assert f"at most {mod.max_summary_chars} characters" in prompt
+
+
+def test_default_rolling_summary_prompt_has_no_fact_focused_rules():
+    prompt = build_rolling_summary_prompt(
+        agent_name=OWNER, previous_summary="", batch_text="Turn 1: x", max_chars=8000
+    )
+    assert "Key facts:" not in prompt
+    assert "LASTING facts" not in prompt
+
+
+def test_original_affinity_call_a_does_not_request_fact_focused_summary():
+    calls = _Calls()
+    mod = AffinityModule(
+        summary_interval=2,
+        summary_tail=0,
+        background_consolidation=False,
+        _summary_generator=calls.summary_gen,
+        _affinity_generator=calls.affinity_gen,
+    )
+    mod.record_turn(_turn(1), _ctx(1))
+    mod.record_turn(_turn(2), _ctx(2))
+    assert calls.summary
+    assert "fact_focused" not in calls.summary[0]
