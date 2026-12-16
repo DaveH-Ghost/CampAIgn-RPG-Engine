@@ -9,10 +9,11 @@ affinity deltas) with these changes:
    agent with a summary renders as "Neutral toward NAME (0): summary".
 2. The verbatim detail buffer is capped by ``char_budget`` (newest blocks first,
    older turns step-trimmed) using the salient_turns block helpers.
-3. Call B candidates are only agents who interacted with the owner in the window:
-   they spoke in the owner's presence, acted toward the owner (witness text says
-   "you" or names the owner), were targeted by the owner, or were mentioned.
-   Mere co-presence does not count.
+3. Call B candidates are every agent who acted in the window (any witnessed
+   event, structured ``actor_id``), every agent the owner targeted (structured
+   step ``target``), and every known agent named in the window. The model decides
+   who actually interacted with the owner. Mere co-presence of agents who did
+   nothing still does not count.
 4. Relationship summaries are merged (prior facts kept, new ones added) instead
    of fully replaced, within ``relationship_summary_max_chars``.
 5. When no candidate interacted in the window, Call B is skipped entirely; the
@@ -66,35 +67,12 @@ AFFINITY2_DEFAULT_SUMMARY_TAIL = 2
 AFFINITY2_DEFAULT_RELATIONSHIP_SUMMARY_MAX_CHARS = 400
 MIN_RELATIONSHIP_SUMMARY_MAX_CHARS = 80
 
-_SECOND_PERSON_RE = re.compile(r"\b(you|your|yours|yourself)\b", re.IGNORECASE)
-
-
 def _strip_name(text: str, name: str) -> str:
     """Remove an actor's own name so self-references don't count as mentions."""
     cleaned = (name or "").strip()
     if not cleaned:
         return text
     return re.sub(rf"\b{re.escape(cleaned)}\b", " ", text, flags=re.IGNORECASE)
-
-
-def witnessed_event_is_interaction(event: WitnessedEvent, owner_name: str = "") -> bool:
-    """
-    True when a witnessed event involves the observer (the memory owner).
-
-    Speech counts (said in the owner's presence). Other actions count only when
-    directed at the owner: per-observer witness text uses "you" for the owner
-    (e.g. emote targets), or the text names the owner. Moves, looks and object
-    interactions that don't involve the owner are mere co-presence.
-    """
-    if not _is_trackable_affinity_actor(event.actor_id):
-        return False
-    text = event.text or ""
-    if text.startswith(f'{event.actor_name} says: "'):
-        return True
-    body = _strip_name(text, event.actor_name)
-    if _SECOND_PERSON_RE.search(body):
-        return True
-    return bool(owner_name) and AffinityModule._name_mentioned(owner_name, body)
 
 
 @dataclass
@@ -176,15 +154,21 @@ class Affinity2Module(AffinityModule):
         turns: list[TurnRecord],
         witnessed_lists: list[list[WitnessedEvent]],
     ) -> set[str]:
-        """Agent ids that interacted with the owner in the given window."""
+        """
+        Candidate agent ids for Call B in the given window.
+
+        Includes every agent who acted (witnessed BTactor_idBT), every agent the
+        owner targeted (own step BTtargetBT, an id or a name), and every known
+        agent named in the window text. Whether they really interacted with the
+        owner is left to the model (delta 0 when nothing relevant happened).
+        """.replace("BT", chr(96) * 2)
         ids: set[str] = set()
         mention_parts: list[str] = [corpus_for_name_matching(turns, [])]
         for events in witnessed_lists:
             for event in events:
                 if _is_trackable_affinity_actor(event.actor_id):
                     self._directory[event.actor_id] = event.actor_name
-                    if witnessed_event_is_interaction(event, self._owner_name):
-                        ids.add(event.actor_id)
+                    ids.add(event.actor_id)
                     mention_parts.append(_strip_name(event.text or "", event.actor_name))
                 else:
                     mention_parts.append(event.text or "")

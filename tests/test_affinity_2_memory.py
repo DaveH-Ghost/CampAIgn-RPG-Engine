@@ -16,7 +16,6 @@ from campaign_rpg_engine.memory_modules.affinity import AffinityModule
 from campaign_rpg_engine.memory_modules.affinity_2 import (
     AFFINITY2_DEFAULT_CHAR_BUDGET,
     Affinity2Module,
-    witnessed_event_is_interaction,
 )
 from campaign_rpg_engine.memory_modules.affinity_ladder import format_affinity_tag
 from campaign_rpg_engine.memory_modules.base import (
@@ -243,7 +242,7 @@ def test_detail_buffer_large_budget_keeps_everything():
 def test_co_presence_alone_is_not_a_candidate_and_call_b_is_skipped():
     calls = _Calls()
     mod = _module(calls)
-    _observe(mod, _obs("npc", "Mira", "Mira moves to (2, 2)."))
+    # Mira is nearby on both turns but never acts and is never named.
     mod.record_turn(_turn(1, content="Nice weather."), _ctx(1))
     mod.record_turn(_turn(2, content="Still nice."), _ctx(2))
     assert calls.summary, "Call A (rolling summary) must still run"
@@ -252,42 +251,42 @@ def test_co_presence_alone_is_not_a_candidate_and_call_b_is_skipped():
     assert mod.affinities == {}
 
 
-def test_speech_in_presence_makes_candidate():
+def test_every_agent_who_acted_in_window_is_a_candidate():
     calls = _Calls()
     mod = _module(calls)
     _observe(mod, _obs("npc", "Mira", 'Mira says: "Lovely day."'))
-    _observe(mod, _obs("bob", "Bob", "Bob moves to (3, 3)."))
-    mod.record_turn(_turn(1), _ctx(1, nearby=(("npc", "Mira"), ("bob", "Bob"))))
-    mod.record_turn(_turn(2), _ctx(2, nearby=(("npc", "Mira"), ("bob", "Bob"))))
+    _observe(mod, _obs("bob", "Bob", "Bob moves to (3, 3)."))  # acted, not toward owner
+    _observe(mod, _obs("dan", "Dan", "Dan eats the cookie."))  # acted, not toward owner
+    nearby = (("npc", "Mira"), ("bob", "Bob"), ("dan", "Dan"), ("zed", "Zed"))
+    mod.record_turn(_turn(1), _ctx(1, nearby))
+    mod.record_turn(_turn(2), _ctx(2, nearby))
     assert len(calls.affinity) == 1
-    ids = [c["agent_id"] for c in calls.affinity[0]["candidates"]]
-    assert ids == ["npc"]
+    ids = sorted(c["agent_id"] for c in calls.affinity[0]["candidates"])
+    assert ids == ["bob", "dan", "npc"]  # Zed only stood there
 
 
-def test_action_directed_at_owner_and_owner_targets_and_mentions():
+def test_owner_targets_and_named_agents_are_candidates():
     calls = _Calls()
     mod = _module(calls)
     nearby = (("npc", "Mira"), ("bob", "Bob"), ("cat", "Cass"), ("dan", "Dan"))
     _observe(mod, _obs("bob", "Bob", "[emote] Bob waves at you."))
-    _observe(mod, _obs("dan", "Dan", "Dan eats the cookie."))  # not toward owner
+    _observe(mod, _obs("__area__", "Environment", "Cass drops a shiny coin."))  # names Cass
     mod.record_turn(
-        _turn(1, kind="emote", content="bow", target="cat", result="You bow to Cass."),
+        _turn(1, kind="emote", content="bow", target="dan", result="You bow."),
         _ctx(1, nearby),
     )
     mod.record_turn(_turn(2, content="Mira, catch!"), _ctx(2, nearby))
     ids = sorted(c["agent_id"] for c in calls.affinity[0]["candidates"])
-    assert ids == ["bob", "cat", "npc"]
+    assert ids == ["bob", "cat", "dan", "npc"]
 
 
-def test_witness_interaction_classifier():
-    assert witnessed_event_is_interaction(_obs("a", "Ann", 'Ann says: "hi"'))
-    assert witnessed_event_is_interaction(_obs("a", "Ann", "[emote] Ann pokes you."))
-    assert witnessed_event_is_interaction(_obs("a", "Ann", "Ann hands Hero a map."), "Hero")
-    assert not witnessed_event_is_interaction(_obs("a", "Ann", "Ann moves to (1, 2)."), "Hero")
-    assert not witnessed_event_is_interaction(_obs("a", "Ann", "Ann eats the cookie."), "Hero")
-    assert not witnessed_event_is_interaction(
-        _obs("__area__", "Environment", 'Someone says: "hi"'), "Hero"
-    )
+def test_area_events_alone_do_not_create_candidates():
+    calls = _Calls()
+    mod = _module(calls)
+    _observe(mod, _obs("__area__", "Environment", "A tray of cookies is set out."))
+    mod.record_turn(_turn(1, content="Hmm."), _ctx(1))
+    mod.record_turn(_turn(2, content="Hmm."), _ctx(2))
+    assert calls.affinity == []
 
 
 def test_original_affinity_still_counts_co_presence():
