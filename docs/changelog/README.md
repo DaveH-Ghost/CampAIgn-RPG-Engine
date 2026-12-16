@@ -26,6 +26,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
   - Defaults: summary interval 10, summary max 4000 chars, detail tail 2.
   - Create-agent flags: `memory affinity_2 [memory-budget N] [memory-summary-interval N] [memory-summary-max N] [memory-summary-tail N]`.
 - `build_affinity_update_prompt` / `generate_affinity_updates` accept `merge_summaries` (default `False`, unchanged prompt).
+- Affinity 2.0 (`affinity_2`) relationship summaries are now written in second person addressing the owner ("You ate a plain cookie while the Explorer watched") instead of third person ("Grixa ate..."); when merging, the update prompt also asks the model to rewrite any prior third-person facts into second person. `build_affinity_update_prompt` / `generate_affinity_updates` take `second_person=False` by default, so the original `affinity` prompt is unchanged.
 
 ### Changed
 

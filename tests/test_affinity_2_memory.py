@@ -334,6 +334,53 @@ def test_call_b_requests_merge_with_prior_summary():
         agent_name=OWNER, batch_text="Turn 1: hi", candidates=kwargs["candidates"]
     )
     assert "(full replacement)" in default_prompt
+    assert "point of view" not in prompt  # merge alone adds no POV instruction
+
+
+def test_call_b_requests_second_person_relationship_summaries():
+    calls = _Calls()
+    mod = _module(calls)
+    mod._affinities = {"npc": {"name": "Mira", "score": 1, "summary": "Hero ate a plain cookie."}}
+    _observe(mod, _obs("npc", "Mira", 'Mira says: "Hello again."'))
+    mod.record_turn(_turn(1), _ctx(1))
+    mod.record_turn(_turn(2), _ctx(2))
+    kwargs = calls.affinity[0]
+    assert kwargs["second_person"] is True
+    assert kwargs["merge_summaries"] is True
+    prompt = build_affinity_update_prompt(
+        agent_name=OWNER,
+        batch_text="Turn 1: hi",
+        candidates=kwargs["candidates"],
+        merge_summaries=True,
+        second_person=kwargs["second_person"],
+    )
+    assert "write it in second person, addressing" in prompt
+    assert "Hero as “you” / “your”" in prompt
+    assert "rewrite those facts" in prompt
+    assert "Hero ate a plain cookie." in prompt  # prior third-person summary is shown for rewriting
+    merged_only = build_affinity_update_prompt(
+        agent_name=OWNER,
+        batch_text="Turn 1: hi",
+        candidates=kwargs["candidates"],
+        merge_summaries=True,
+    )
+    assert "second person" not in merged_only
+
+
+def test_original_affinity_does_not_request_second_person():
+    calls = _Calls()
+    mod = AffinityModule(
+        summary_interval=2,
+        summary_tail=0,
+        background_consolidation=False,
+        _summary_generator=calls.summary_gen,
+        _affinity_generator=calls.affinity_gen,
+    )
+    _observe(mod, _obs("npc", "Mira", 'Mira says: "Hi."'))
+    mod.record_turn(_turn(1), _ctx(1))
+    mod.record_turn(_turn(2), _ctx(2))
+    assert calls.affinity
+    assert "second_person" not in calls.affinity[0]
 
 
 # --- 6. render is read-only + thread safety ------------------------------------

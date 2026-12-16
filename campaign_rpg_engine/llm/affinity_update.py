@@ -27,6 +27,7 @@ def build_affinity_update_prompt(
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
     merge_summaries: bool = False,
+    second_person: bool = False,
 ) -> str:
     """
     Build the Call B prompt.
@@ -34,6 +35,10 @@ def build_affinity_update_prompt(
     ``merge_summaries=False`` (affinity): the blurb is a full replacement.
     ``merge_summaries=True`` (affinity_2): the model must keep important prior
     facts and add new ones, still within ``max_summary_chars``.
+    ``second_person=False`` (affinity): no point-of-view instruction is added.
+    ``second_person=True`` (affinity_2): relationship summaries must address the
+    owner as "you" / "your" instead of naming the owner in the third person, and
+    prior third-person facts are rewritten into second person when merging.
     """
     from campaign_rpg_engine.llm.memory_summary import format_consolidation_identity_preamble
 
@@ -73,6 +78,16 @@ When to emit -1: {minus_guidance(score, name)}"""
             f"- Relationship summary: 1–2 short sentences, at most {max_summary_chars} characters,\n"
             "  concrete facts (“She covered for you on watch”), not adjective stacks."
         )
+    point_of_view_rule = ""
+    if second_person:
+        point_of_view_rule = (
+            f"- Relationship summary point of view: write it in second person, addressing\n"
+            f"  {agent_name} as “you” / “your”. Refer to {agent_name} only as “you”, never by\n"
+            f"  name or as “he” / “she” (e.g. “You ate a plain cookie while the Explorer\n"
+            f"  watched”, “You think he is smug”). Name or refer to the other agent as usual.\n"
+            "- If the prior summary refers to you in the third person, rewrite those facts\n"
+            "  into second person while keeping their meaning.\n"
+        )
     return f"""You update relationship affinities for {agent_name} in a grid-area RPG simulation.
 
 {identity}
@@ -88,7 +103,7 @@ and a delta of -1, 0, or +1 following the per-score guidance.
 Rules:
 - Score deltas must come from THIS WINDOW only.
 {summary_rule}
-- Match pronouns and gendered language to {agent_name}'s personality and appearance above
+{point_of_view_rule}- Match pronouns and gendered language to {agent_name}'s personality and appearance above
   (do not default to “he” / “she” without that context).
 - Do not invent agents or events.
 - At affinity 10 never emit +1; at -10 never emit -1.
@@ -262,6 +277,7 @@ def generate_affinity_updates(
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
     merge_summaries: bool = False,
+    second_person: bool = False,
 ) -> list[dict[str, Any]]:
     """Call the LLM for affinity deltas + relationship blurbs (Call B)."""
     if not candidates:
@@ -275,6 +291,7 @@ def generate_affinity_updates(
         appearance=appearance,
         other_agents=other_agents,
         merge_summaries=merge_summaries,
+        second_person=second_person,
     )
     raw_output: str | None = None
     turn = turn_number or 0
