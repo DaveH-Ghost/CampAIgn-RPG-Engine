@@ -6,6 +6,13 @@ from collections.abc import Callable
 from typing import Any
 
 from campaign_rpg_engine.memory_modules.affinity import AffinityModule
+from campaign_rpg_engine.memory_modules.affinity_2 import (
+    AFFINITY2_DEFAULT_CHAR_BUDGET,
+    AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS,
+    AFFINITY2_DEFAULT_SUMMARY_TAIL,
+    AFFINITY2_DISPLAY_NAME,
+    Affinity2Module,
+)
 from campaign_rpg_engine.memory_modules.base import MemoryModule
 from campaign_rpg_engine.memory_modules.recent_turns import (
     DEFAULT_WINDOW,
@@ -48,7 +55,19 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
         max_summary_chars=int(cfg.get("max_summary_chars", DEFAULT_MAX_SUMMARY_CHARS)),
         summary_tail=int(cfg.get("summary_tail", DEFAULT_SUMMARY_TAIL)),
     ),
+    "affinity_2": lambda **cfg: Affinity2Module(
+        summary_interval=int(cfg.get("summary_interval", DEFAULT_SUMMARY_INTERVAL)),
+        max_summary_chars=int(
+            cfg.get("max_summary_chars", AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS)
+        ),
+        summary_tail=int(cfg.get("summary_tail", AFFINITY2_DEFAULT_SUMMARY_TAIL)),
+        char_budget=int(cfg.get("char_budget", AFFINITY2_DEFAULT_CHAR_BUDGET)),
+    ),
 }
+
+# Modules that accept the memory-budget / memory-summary-* create-agent flags.
+BUDGET_FLAG_MODULES = frozenset({"salient_turns", "affinity_2"})
+SUMMARY_FLAG_MODULES = frozenset({"rolling_summary", "affinity", "affinity_2"})
 
 
 def default_module_id() -> str:
@@ -85,23 +104,23 @@ def _validate_builtin_module_config(module_id: str, config: dict[str, Any]) -> N
     if module_id == "recent_turns" and "window" in config:
         validate_window(int(config["window"]))
 
-    if module_id != "salient_turns" and "char_budget" in config:
+    if module_id not in BUDGET_FLAG_MODULES and "char_budget" in config:
         raise ValueError(
-            f"memory-budget is only valid with memory salient_turns (got memory {module_id!r})."
+            "memory-budget is only valid with memory salient_turns or affinity_2 "
+            f"(got memory {module_id!r})."
         )
-    if module_id == "salient_turns" and "char_budget" in config:
+    if module_id in BUDGET_FLAG_MODULES and "char_budget" in config:
         validate_char_budget(int(config["char_budget"]))
 
-    _SUMMARY_FLAG_MODULES = frozenset({"rolling_summary", "affinity"})
-    if module_id not in _SUMMARY_FLAG_MODULES and (
+    if module_id not in SUMMARY_FLAG_MODULES and (
         "summary_interval" in config or "max_summary_chars" in config or "summary_tail" in config
     ):
         raise ValueError(
             "memory-summary-interval, memory-summary-max, and memory-summary-tail "
-            "are only valid with memory rolling_summary or affinity "
+            "are only valid with memory rolling_summary, affinity, or affinity_2 "
             f"(got memory {module_id!r})."
         )
-    if module_id in _SUMMARY_FLAG_MODULES:
+    if module_id in SUMMARY_FLAG_MODULES:
         if "summary_interval" in config:
             validate_summary_interval(int(config["summary_interval"]))
         if "max_summary_chars" in config:
@@ -151,6 +170,12 @@ def format_memory_module_label(module: MemoryModule) -> str:
     """Short label for agent listings (module id + module-specific config)."""
     if isinstance(module, SalientTurnsModule):
         return f"memory={module.module_id} budget={module.char_budget}"
+    if isinstance(module, Affinity2Module):
+        return (
+            f"memory={module.module_id} interval={module.summary_interval} "
+            f"max={module.max_summary_chars} tail={module.summary_tail} "
+            f"budget={module.char_budget}"
+        )
     if isinstance(module, RollingSummaryModule):
         return (
             f"memory={module.module_id} interval={module.summary_interval} "
@@ -191,6 +216,17 @@ def format_memory_modules_list() -> str:
                 f"the same turn window"
             )
             flags = "memory-summary-interval N, memory-summary-max N, memory-summary-tail N"
+        elif module_id == "affinity_2":
+            desc = (
+                f"{AFFINITY2_DISPLAY_NAME}: relationships only for agents you have history "
+                "with; affinity updates only for agents who interacted with you; merged "
+                "relationship summaries; detail capped by memory-budget "
+                f"({AFFINITY2_DEFAULT_CHAR_BUDGET} default)"
+            )
+            flags = (
+                "memory-budget N, memory-summary-interval N, memory-summary-max N, "
+                "memory-summary-tail N"
+            )
         else:
             desc = "(unknown)"
             flags = "(none)"

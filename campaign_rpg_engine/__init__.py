@@ -85,6 +85,14 @@ from campaign_rpg_engine.lorebook import (
 from campaign_rpg_engine.lorebook.factory import create_empty_lorebook
 from campaign_rpg_engine.memory import TurnRecord
 from campaign_rpg_engine.memory_modules.affinity import AffinityModule
+from campaign_rpg_engine.memory_modules.affinity_2 import (
+    AFFINITY2_DEFAULT_CHAR_BUDGET,
+    AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS,
+    AFFINITY2_DEFAULT_RELATIONSHIP_SUMMARY_MAX_CHARS,
+    AFFINITY2_DEFAULT_SUMMARY_TAIL,
+    AFFINITY2_DISPLAY_NAME,
+    Affinity2Module,
+)
 from campaign_rpg_engine.memory_modules.affinity_ladder import (
     AFFINITY_MAX,
     AFFINITY_MIN,
@@ -164,6 +172,12 @@ from campaign_rpg_engine.turn_verbs import (
 )
 
 __all__ = [
+    "AFFINITY2_DEFAULT_CHAR_BUDGET",
+    "AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS",
+    "AFFINITY2_DEFAULT_RELATIONSHIP_SUMMARY_MAX_CHARS",
+    "AFFINITY2_DEFAULT_SUMMARY_TAIL",
+    "AFFINITY2_DISPLAY_NAME",
+    "Affinity2Module",
     "__version__",
     "ActionKind",
     "Agent",

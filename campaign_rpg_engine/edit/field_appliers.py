@@ -334,20 +334,24 @@ def _build_agent_memory(fields: dict[str, str]) -> tuple[Memory | None, str | No
         if memory_module_id is None or is_builtin_module_id(memory_module_id):
             return None, "memory-window is only valid with memory recent_turns."
 
-    if memory_budget_raw is not None and memory_module_id not in (None, "salient_turns"):
+    if memory_budget_raw is not None and memory_module_id not in (
+        None,
+        "salient_turns",
+        "affinity_2",
+    ):
         if memory_module_id is None or is_builtin_module_id(memory_module_id):
-            return None, "memory-budget is only valid with memory salient_turns."
+            return None, "memory-budget is only valid with memory salient_turns or affinity_2."
 
     if (
         summary_interval_raw is not None
         or summary_max_raw is not None
         or summary_tail_raw is not None
-    ) and memory_module_id not in (None, "rolling_summary", "affinity"):
+    ) and memory_module_id not in (None, "rolling_summary", "affinity", "affinity_2"):
         if memory_module_id is None or is_builtin_module_id(memory_module_id):
             return (
                 None,
                 "memory-summary-interval, memory-summary-max, and memory-summary-tail "
-                "are only valid with memory rolling_summary or affinity.",
+                "are only valid with memory rolling_summary, affinity, or affinity_2.",
             )
 
     module_config: dict[str, int] = {}

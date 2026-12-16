@@ -650,7 +650,7 @@ class Session:
             format_memory_module_label(agent.memory.module),
         ]
         module = agent.memory.module
-        if isinstance(module, SalientTurnsModule):
+        if isinstance(module, SalientTurnsModule) or hasattr(module, "char_budget"):
             lines.append(f"Memory char budget: {module.char_budget}")
         if isinstance(module, RollingSummaryModule):
             lines.append(f"Memory summary interval: {module.summary_interval}")
