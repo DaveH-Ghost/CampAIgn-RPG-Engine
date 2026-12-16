@@ -45,11 +45,13 @@ DEFAULT_LOCAL_LLM_BASE_URL = "http://localhost:11434/v1"
 # Ollama ignores the key, but the OpenAI SDK requires a non-empty api_key.
 DEFAULT_LOCAL_LLM_API_KEY = "local"
 
-# Opt-in structured output for every provider (best-effort; never filters providers).
+# Structured output for every provider (best-effort; never filters providers).
+# Default (unset / blank): json_schema, the per-turn locked-verb schema.
 # LLM_FORCE_JSON = json_schema | schema | 1 | true | on | yes  -> per-turn locked schema
 # LLM_FORCE_JSON = json_schema_static | static_schema | static -> static AgentCompoundTurn schema
 # LLM_FORCE_JSON = json | json_object                          -> plain JSON mode
-# unset / 0 / false / off                                      -> unchanged default
+# 0 / false / off                                              -> off (plain JSON mode)
+# any other (unknown) value                                    -> off (plain JSON mode)
 # LOCAL_LLM_FORCE_JSON is the older local-only name, kept as a backward-compatible
 # alias: it is used only when LLM_FORCE_JSON is unset or blank.
 LLM_FORCE_JSON_ENV = "LLM_FORCE_JSON"
@@ -329,6 +331,8 @@ def get_llm_client() -> OpenAI:
 
 
 FORCE_JSON_OFF = "off"
+# Mode used when neither LLM_FORCE_JSON nor LOCAL_LLM_FORCE_JSON is set (or both blank).
+FORCE_JSON_DEFAULT = "json_schema"
 FORCE_JSON_MODES: tuple[str, ...] = ("off", "json", "json_schema", "json_schema_static")
 
 
@@ -344,9 +348,14 @@ def get_llm_force_json() -> str:
     """Return the structured-output mode: ``off``, ``json``, ``json_schema`` or ``json_schema_static``.
 
     Reads ``LLM_FORCE_JSON``; if that is unset or blank, falls back to the older
-    ``LOCAL_LLM_FORCE_JSON``. Unknown values mean ``off``. Default ``off``.
+    ``LOCAL_LLM_FORCE_JSON``. If neither is set, or both are blank, the default is
+    ``json_schema`` (the per-turn locked-verb schema). Explicit ``off`` (also
+    ``0``/``false``/``no``/``none``) and ``json`` select plain JSON mode. Unknown
+    values mean ``off``.
     """
     value = _force_json_setting_value().lower()
+    if not value:
+        return FORCE_JSON_DEFAULT
     if value in _FORCE_JSON_SCHEMA_VALUES:
         return "json_schema"
     if value in _FORCE_JSON_STATIC_SCHEMA_VALUES:
@@ -386,7 +395,7 @@ def set_llm_force_json(mode: str) -> None:
 
 def local_force_json_mode() -> str | None:
     """
-    Return the opt-in forced-JSON mode (back-compat name).
+    Return the forced-JSON mode (back-compat name).
 
     ``json_schema``, ``json_schema_static``, ``json_object``, or ``None`` (off).
     Reads the provider-agnostic setting (see :func:``get_llm_force_json``).
@@ -532,7 +541,8 @@ def build_response_format(
     """
     Response format for structured turns.
 
-    Default (``off``) and ``json``: ``json_object`` for every provider (unchanged).
+    ``off`` and ``json``: ``json_object`` for every provider.
+    Default (setting unset or blank): ``json_schema``.
     ``json_schema``: send *response_schema* (the per-turn locked-verb schema)
     when given, else the Pydantic model's static JSON schema.
     ``json_schema_static``: always send the static schema.

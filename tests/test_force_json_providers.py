@@ -83,8 +83,51 @@ def _no_provider_filtering(call):
 # --- setting resolution -------------------------------------------------------
 
 
-def test_default_off(env):
+def test_default_is_locked_schema(env):
+    # Neither LLM_FORCE_JSON nor LOCAL_LLM_FORCE_JSON set.
+    assert get_llm_force_json() == "json_schema"
+
+
+@pytest.mark.parametrize("name", ["LLM_FORCE_JSON", "LOCAL_LLM_FORCE_JSON"])
+def test_blank_values_use_default_locked_schema(env, name):
+    env.setenv("LLM_FORCE_JSON", "   ")
+    env.setenv("LOCAL_LLM_FORCE_JSON", "")
+    env.setenv(name, "  ")
+    assert get_llm_force_json() == "json_schema"
+
+
+@pytest.mark.parametrize("value", ["off", "0", "false", "no", "none"])
+def test_explicit_off_still_turns_it_off(env, value):
+    env.setenv("LLM_FORCE_JSON", value)
     assert get_llm_force_json() == "off"
+
+
+def test_alias_off_and_json_still_turn_it_off(env):
+    env.setenv("LOCAL_LLM_FORCE_JSON", "off")
+    assert get_llm_force_json() == "off"
+    env.setenv("LOCAL_LLM_FORCE_JSON", "json")
+    assert get_llm_force_json() == "json"
+    # A blank new name still falls back to the alias.
+    env.setenv("LLM_FORCE_JSON", "")
+    env.setenv("LOCAL_LLM_FORCE_JSON", "off")
+    assert get_llm_force_json() == "off"
+
+
+@pytest.mark.parametrize("provider", ["local", "openrouter"])
+def test_default_sends_locked_schema(env, provider):
+    env.setenv("LLM_PROVIDER", provider)
+    calls = _calls(env)
+    session, agent = _session()
+    get_compound_turn(session.build_prompt(agent.id))
+    _no_provider_filtering(calls[0])
+    fmt = calls[0]["response_format"]
+    assert fmt["type"] == "json_schema"
+    assert fmt["json_schema"]["name"] == LOCKED_TURN_SCHEMA_NAME
+
+
+def test_default_featherless_still_plain_json(env):
+    env.setenv("LLM_PROVIDER", "featherless")
+    assert build_response_format(AgentCompoundTurn, {"anyOf": []}) == {"type": "json_object"}
 
 
 @pytest.mark.parametrize(
@@ -142,11 +185,10 @@ def test_setter_writes_new_name_and_overrides_alias(env):
 
 
 @pytest.mark.parametrize("provider", ["local", "openrouter", "featherless"])
-@pytest.mark.parametrize("mode", [None, "off", "json"])
+@pytest.mark.parametrize("mode", ["off", "json"])
 def test_off_and_json_keep_plain_json_mode(env, provider, mode):
     env.setenv("LLM_PROVIDER", provider)
-    if mode is not None:
-        env.setenv("LLM_FORCE_JSON", mode)
+    env.setenv("LLM_FORCE_JSON", mode)
     assert build_response_format(AgentCompoundTurn, {"anyOf": []}) == {"type": "json_object"}
 
 

@@ -20,7 +20,13 @@ class _RecordingOpenAI:
 
 @pytest.fixture
 def local_env(monkeypatch):
-    for name in ("LOCAL_LLM_BASE_URL", "LOCAL_LLM_API_KEY", "LOCAL_LLM_MODEL"):
+    for name in (
+        "LOCAL_LLM_BASE_URL",
+        "LOCAL_LLM_API_KEY",
+        "LOCAL_LLM_MODEL",
+        "LLM_FORCE_JSON",
+        "LOCAL_LLM_FORCE_JSON",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "local")
     _RecordingOpenAI.instances = []
@@ -108,7 +114,11 @@ def test_local_structured_turn_uses_local_model(local_env):
     result = get_structured_turn("prompt", AgentCompoundTurn)
     assert result.parsed.action == "none"
     assert calls[0]["model"] == "qwen2.5:7b"
-    assert calls[0]["response_format"] == {"type": "json_object"}
+    # Default structured-output mode is json_schema: static schema here, since no
+    # per-turn schema was passed or remembered for this prompt.
+    fmt = calls[0]["response_format"]
+    assert fmt["type"] == "json_schema"
+    assert fmt["json_schema"]["name"] == "AgentCompoundTurn"
 
 
 # --- opt-in forced JSON (LOCAL_LLM_FORCE_JSON) --------------------------------
@@ -169,12 +179,19 @@ def test_local_force_json_object_keeps_json_mode(turn_calls, local_env, value):
     assert turn_calls[0]["response_format"] == {"type": "json_object"}
 
 
-@pytest.mark.parametrize("value", ["", "0", "false", "off", "nonsense"])
-def test_local_force_json_off_by_default(turn_calls, local_env, value):
-    if value:
-        local_env.setenv("LOCAL_LLM_FORCE_JSON", value)
+@pytest.mark.parametrize("value", ["0", "false", "off", "nonsense"])
+def test_local_force_json_explicit_off_keeps_json_mode(turn_calls, local_env, value):
+    local_env.setenv("LOCAL_LLM_FORCE_JSON", value)
     get_structured_turn("prompt", AgentCompoundTurn)
     assert turn_calls[0]["response_format"] == {"type": "json_object"}
+
+
+def test_local_force_json_default_is_locked_schema(turn_calls, local_env):
+    # Nothing set: the default is json_schema (static fallback, no prompt schema here).
+    get_structured_turn("prompt", AgentCompoundTurn)
+    fmt = turn_calls[0]["response_format"]
+    assert fmt["type"] == "json_schema"
+    assert fmt["json_schema"]["name"] == "AgentCompoundTurn"
 
 
 def test_force_json_featherless_keeps_json_mode(turn_calls, local_env):
