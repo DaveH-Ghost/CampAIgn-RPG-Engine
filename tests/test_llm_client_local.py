@@ -141,6 +141,7 @@ def _fake_turn_client(calls):
 def turn_calls(local_env):
     calls: list[dict] = []
     local_env.delenv("LOCAL_LLM_FORCE_JSON", raising=False)
+    local_env.delenv("LLM_FORCE_JSON", raising=False)
     local_env.setenv("LLM_MAX_INPUT_TOKENS", "1000000")
     local_env.setenv("LOCAL_LLM_MODEL", "qwen2.5:7b")
     local_env.setattr(llm_client, "get_llm_client", lambda: _fake_turn_client(calls))
@@ -176,9 +177,20 @@ def test_local_force_json_off_by_default(turn_calls, local_env, value):
     assert turn_calls[0]["response_format"] == {"type": "json_object"}
 
 
-@pytest.mark.parametrize("provider", ["openrouter", "featherless"])
-def test_force_json_ignored_for_other_providers(turn_calls, local_env, provider):
-    local_env.setenv("LLM_PROVIDER", provider)
+def test_force_json_featherless_keeps_json_mode(turn_calls, local_env):
+    local_env.setenv("LLM_PROVIDER", "featherless")
     local_env.setenv("LOCAL_LLM_FORCE_JSON", "json_schema")
     get_structured_turn("prompt", AgentCompoundTurn)
     assert turn_calls[0]["response_format"] == {"type": "json_object"}
+
+
+def test_force_json_alias_now_applies_to_openrouter_wrapped(turn_calls, local_env):
+    # Since LLM_FORCE_JSON became provider-agnostic, the old alias also reaches
+    # OpenRouter: static schema (no per-turn schema passed here), wrapped.
+    local_env.setenv("LLM_PROVIDER", "openrouter")
+    local_env.setenv("LOCAL_LLM_FORCE_JSON", "json_schema")
+    get_structured_turn("prompt", AgentCompoundTurn)
+    fmt = turn_calls[0]["response_format"]
+    assert fmt["type"] == "json_schema"
+    assert list(fmt["json_schema"]["schema"]["properties"]) == ["turn"]
+    assert "extra_body" not in turn_calls[0]

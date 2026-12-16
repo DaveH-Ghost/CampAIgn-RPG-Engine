@@ -283,15 +283,26 @@ def test_static_mode_keeps_static_schema(turn_calls, monkeypatch):
     assert turn_calls[0]["response_format"]["json_schema"]["name"] == "AgentCompoundTurn"
 
 
-@pytest.mark.parametrize("provider", ["openrouter", "featherless"])
-def test_other_providers_never_get_dynamic_schema(turn_calls, monkeypatch, provider):
-    monkeypatch.setenv("LLM_PROVIDER", provider)
+def test_featherless_never_gets_dynamic_schema(turn_calls, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "featherless")
     area, agent = _cookie_area()
     session = Session(area, active_agent_id=agent.id)
     prompt = session.build_prompt(agent.id)
     assert llm_client.lookup_turn_schema(prompt) is None
     get_compound_turn(prompt, response_schema={"anyOf": []})
     assert turn_calls[0]["response_format"] == {"type": "json_object"}
+
+
+def test_openrouter_gets_dynamic_schema_wrapped(turn_calls, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openrouter")
+    area, agent = _cookie_area()
+    session = Session(area, active_agent_id=agent.id)
+    prompt = session.build_prompt(agent.id)
+    assert llm_client.lookup_turn_schema(prompt) == session.build_turn_response_schema(agent.id)
+    get_compound_turn(prompt)
+    fmt = turn_calls[0]["response_format"]
+    assert fmt["json_schema"]["name"] == LOCKED_TURN_SCHEMA_NAME
+    assert fmt["json_schema"]["strict"] is True
 
 
 def test_build_response_format_json_mode_ignores_schema(monkeypatch):

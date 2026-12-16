@@ -7,6 +7,7 @@ LLM client for OpenAI-compatible providers (OpenRouter, Featherless, local).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import threading
 from collections import OrderedDict
@@ -44,10 +45,14 @@ DEFAULT_LOCAL_LLM_BASE_URL = "http://localhost:11434/v1"
 # Ollama ignores the key, but the OpenAI SDK requires a non-empty api_key.
 DEFAULT_LOCAL_LLM_API_KEY = "local"
 
-# Opt-in schema-constrained JSON output for the local provider (``local`` only).
-# LOCAL_LLM_FORCE_JSON = json_schema | schema | 1 | true | on | yes  -> JSON schema
-# LOCAL_LLM_FORCE_JSON = json | json_object                          -> plain JSON mode
-# unset / 0 / false / off                                            -> unchanged default
+# Opt-in structured output for every provider (best-effort; never filters providers).
+# LLM_FORCE_JSON = json_schema | schema | 1 | true | on | yes  -> per-turn locked schema
+# LLM_FORCE_JSON = json_schema_static | static_schema | static -> static AgentCompoundTurn schema
+# LLM_FORCE_JSON = json | json_object                          -> plain JSON mode
+# unset / 0 / false / off                                      -> unchanged default
+# LOCAL_LLM_FORCE_JSON is the older local-only name, kept as a backward-compatible
+# alias: it is used only when LLM_FORCE_JSON is unset or blank.
+LLM_FORCE_JSON_ENV = "LLM_FORCE_JSON"
 LOCAL_LLM_FORCE_JSON_ENV = "LOCAL_LLM_FORCE_JSON"
 _FORCE_JSON_SCHEMA_VALUES = frozenset({"1", "true", "on", "yes", "json_schema", "schema"})
 _FORCE_JSON_OBJECT_VALUES = frozenset({"json", "json_object"})
@@ -323,29 +328,156 @@ def get_llm_client() -> OpenAI:
     )
 
 
-def local_force_json_mode() -> str | None:
-    """
-    Return the opt-in forced-JSON mode for the local provider.
+FORCE_JSON_OFF = "off"
+FORCE_JSON_MODES: tuple[str, ...] = ("off", "json", "json_schema", "json_schema_static")
 
-    ``json_schema``, ``json_object``, or ``none`` (off). Only meaningful when
-    ``get_llm_provider() == "local"``; other providers ignore the setting.
+
+def _force_json_setting_value() -> str:
+    """Raw setting text: ``LLM_FORCE_JSON`` if set and non-blank, else ``LOCAL_LLM_FORCE_JSON``."""
+    value = os.getenv(LLM_FORCE_JSON_ENV, "").strip()
+    if value:
+        return value
+    return os.getenv(LOCAL_LLM_FORCE_JSON_ENV, "").strip()
+
+
+def get_llm_force_json() -> str:
+    """Return the structured-output mode: ``off``, ``json``, ``json_schema`` or ``json_schema_static``.
+
+    Reads ``LLM_FORCE_JSON``; if that is unset or blank, falls back to the older
+    ``LOCAL_LLM_FORCE_JSON``. Unknown values mean ``off``. Default ``off``.
     """
-    value = os.getenv(LOCAL_LLM_FORCE_JSON_ENV, "").strip().lower()
+    value = _force_json_setting_value().lower()
     if value in _FORCE_JSON_SCHEMA_VALUES:
         return "json_schema"
     if value in _FORCE_JSON_STATIC_SCHEMA_VALUES:
         return "json_schema_static"
     if value in _FORCE_JSON_OBJECT_VALUES:
-        return "json_object"
+        return "json"
+    return FORCE_JSON_OFF
+
+
+def normalize_llm_force_json(mode: str) -> str | None:
+    """Canonical mode for *mode* (accepts the documented aliases), or None if unknown."""
+    value = str(mode).strip().lower()
+    if value in ("", "0", "false", "no", "off", "none"):
+        return FORCE_JSON_OFF
+    if value in _FORCE_JSON_SCHEMA_VALUES:
+        return "json_schema"
+    if value in _FORCE_JSON_STATIC_SCHEMA_VALUES:
+        return "json_schema_static"
+    if value in _FORCE_JSON_OBJECT_VALUES:
+        return "json"
     return None
+
+
+def set_llm_force_json(mode: str) -> None:
+    """Set the process-wide structured-output mode (Studio Settings / tests).
+
+    Writes the canonical value to ``LLM_FORCE_JSON``, which takes precedence over
+    ``LOCAL_LLM_FORCE_JSON``. Raises ``ValueError`` for unknown values.
+    """
+    canonical = normalize_llm_force_json(mode)
+    if canonical is None:
+        raise ValueError(
+            f"Unknown structured-output mode {mode!r}; use one of {', '.join(FORCE_JSON_MODES)}."
+        )
+    os.environ[LLM_FORCE_JSON_ENV] = canonical
+
+
+def local_force_json_mode() -> str | None:
+    """
+    Return the opt-in forced-JSON mode (back-compat name).
+
+    ``json_schema``, ``json_schema_static``, ``json_object``, or ``None`` (off).
+    Reads the provider-agnostic setting (see :func:``get_llm_force_json``).
+    """
+    mode = get_llm_force_json()
+    if mode == "json":
+        return "json_object"
+    if mode == FORCE_JSON_OFF:
+        return None
+    return mode
 
 
 def dynamic_turn_schema_enabled() -> bool:
     """True when compound turns should send the per-turn locked-verb schema.
 
-    Only for the local provider with ``LOCAL_LLM_FORCE_JSON=json_schema``.
+    For the local provider and OpenRouter with ``LLM_FORCE_JSON=json_schema``
+    (or the ``LOCAL_LLM_FORCE_JSON`` alias). Featherless keeps plain JSON mode.
     """
-    return get_llm_provider() == PROVIDER_LOCAL and local_force_json_mode() == "json_schema"
+    return (
+        get_llm_provider() in (PROVIDER_LOCAL, PROVIDER_OPENROUTER)
+        and get_llm_force_json() == "json_schema"
+    )
+
+
+# Key of the object wrapper added around schemas sent to OpenRouter, because
+# OpenAI-style strict mode requires an object root (the locked-verb schema's
+# root is an ``anyOf``).
+WRAPPED_TURN_KEY = "turn"
+
+
+def wrap_schema_for_strict(schema: dict) -> dict:
+    """Wrap *schema* as ``{"turn": <schema>}`` under a strict-compatible object root."""
+    return {
+        "type": "object",
+        "properties": {WRAPPED_TURN_KEY: schema},
+        "required": [WRAPPED_TURN_KEY],
+        "additionalProperties": False,
+    }
+
+
+def schema_is_strict_compatible(schema: object) -> bool:
+    """True if *schema* meets OpenAI strict rules: every object lists all its
+    properties in ``required`` and sets ``additionalProperties: false``.
+    """
+    if not isinstance(schema, dict):
+        return True
+    if schema.get("type") == "object" or "properties" in schema:
+        props = schema.get("properties", {})
+        if schema.get("additionalProperties") is not False:
+            return False
+        if set(schema.get("required", [])) != set(props):
+            return False
+    for value in schema.values():
+        if isinstance(value, dict):
+            if not schema_is_strict_compatible(value):
+                return False
+        elif isinstance(value, list):
+            if not all(schema_is_strict_compatible(v) for v in value if isinstance(v, dict)):
+                return False
+    return True
+
+
+def _const_to_enum(node: object) -> object:
+    """Copy *node* with every ``{"const": v}`` rewritten as ``{"enum": [v]}``.
+
+    Same meaning; ``enum`` is on every provider's supported-keyword list, while
+    ``const`` support varies between OpenRouter providers.
+    """
+    if isinstance(node, dict):
+        out = {}
+        for key, value in node.items():
+            if key == "const":
+                out["enum"] = [value]
+            else:
+                out[key] = _const_to_enum(value)
+        return out
+    if isinstance(node, list):
+        return [_const_to_enum(v) for v in node]
+    return node
+
+
+def _openrouter_json_schema_format(name: str, schema: dict) -> dict:
+    wrapped = wrap_schema_for_strict(_const_to_enum(schema))
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": name,
+            "strict": schema_is_strict_compatible(wrapped),
+            "schema": wrapped,
+        },
+    }
 
 
 # Per-turn schemas built alongside a prompt (Session.build_prompt), keyed by a
@@ -400,21 +532,31 @@ def build_response_format(
     """
     Response format for structured turns.
 
-    Default: ``json_object`` (unchanged). For the local provider with
-    ``LOCAL_LLM_FORCE_JSON=json_schema``: send *response_schema* (the per-turn
-    locked-verb schema) when given, else the Pydantic model's static JSON
-    schema. ``json_schema_static`` always sends the static schema. Servers that
-    support it (Ollama's OpenAI-compatible endpoint, llama.cpp, vLLM) constrain
-    decoding to that shape. Other providers always get ``json_object``.
+    Default (``off``) and ``json``: ``json_object`` for every provider (unchanged).
+    ``json_schema``: send *response_schema* (the per-turn locked-verb schema)
+    when given, else the Pydantic model's static JSON schema.
+    ``json_schema_static``: always send the static schema.
+
+    * local: schema sent as-is (Ollama's OpenAI-compatible endpoint, llama.cpp
+      and vLLM accept a root ``anyOf``); unchanged from before.
+    * OpenRouter: schema wrapped as ``{"turn": <schema>}`` (strict mode needs an
+      object root) with ``strict: true`` when the wrapped schema meets strict
+      rules, else ``strict: false`` (the static Pydantic schema does not).
+      Best-effort only: no ``provider`` routing / ``require_parameters`` is set.
+    * Featherless: always ``json_object`` (no documented json_schema support).
     """
-    if get_llm_provider() != PROVIDER_LOCAL:
+    provider = get_llm_provider()
+    if provider not in (PROVIDER_LOCAL, PROVIDER_OPENROUTER):
         return {"type": "json_object"}
-    mode = local_force_json_mode()
-    if mode == "json_schema_static":
-        return _static_json_schema_format(schema)
-    if mode != "json_schema":
+    mode = get_llm_force_json()
+    if mode not in ("json_schema", "json_schema_static"):
         return {"type": "json_object"}
-    if isinstance(response_schema, dict) and response_schema:
+    use_dynamic = (
+        mode == "json_schema" and isinstance(response_schema, dict) and bool(response_schema)
+    )
+    if provider == PROVIDER_LOCAL:
+        if not use_dynamic:
+            return _static_json_schema_format(schema)
         from campaign_rpg_engine.llm.turn_schema import LOCKED_TURN_SCHEMA_NAME
 
         return {
@@ -424,7 +566,11 @@ def build_response_format(
                 "schema": response_schema,
             },
         }
-    return _static_json_schema_format(schema)
+    if not use_dynamic:
+        return _openrouter_json_schema_format(schema.__name__, schema.model_json_schema())
+    from campaign_rpg_engine.llm.turn_schema import LOCKED_TURN_SCHEMA_NAME
+
+    return _openrouter_json_schema_format(LOCKED_TURN_SCHEMA_NAME, response_schema)
 
 
 def _assert_prompt_within_budget(prompt: str) -> None:
@@ -448,14 +594,48 @@ def _looks_like_missing_leading_brace(content: str) -> bool:
     return bool(text) and not text.startswith("{") and text.endswith("}")
 
 
-def _parse_structured_json(schema: type[T], content: str) -> tuple[T, str]:
-    """Parse JSON into *schema*; retry once with a leading ``{`` if needed.
+def unwrap_wrapped_turn(content: str) -> str:
+    """Unwrap ``{"turn": {...}}`` replies produced by the OpenRouter wrapper.
 
-    Returns ``(parsed, content_used)``. On final failure raises ``LLMParseError``
-    with the original *content* as ``raw_response``.
+    Returns the inner turn as JSON text. Anything else (a flat turn from a
+    provider that ignored the schema, invalid JSON, a ``turn`` key next to other
+    keys) is returned unchanged, so both wrapped and flat replies parse.
     """
     try:
-        return schema.model_validate_json(content), content
+        data = json.loads(content)
+    except ValueError:
+        return content
+    if (
+        isinstance(data, dict)
+        and list(data) == [WRAPPED_TURN_KEY]
+        and isinstance(data[WRAPPED_TURN_KEY], dict)
+    ):
+        return json.dumps(data[WRAPPED_TURN_KEY])
+    return content
+
+
+def _response_format_is_wrapped(response_format: object) -> bool:
+    if not isinstance(response_format, dict) or response_format.get("type") != "json_schema":
+        return False
+    inner = response_format.get("json_schema", {}).get("schema", {})
+    return (
+        isinstance(inner, dict)
+        and list(inner.get("properties", {})) == [WRAPPED_TURN_KEY]
+    )
+
+
+def _parse_structured_json(
+    schema: type[T], content: str, *, unwrap: bool = False
+) -> tuple[T, str]:
+    """Parse JSON into *schema*; retry once with a leading ``{`` if needed.
+
+    With *unwrap*, a wrapped ``{"turn": {...}}`` reply is unwrapped first (flat
+    replies still parse). Returns ``(parsed, content_used)``. On final failure
+    raises ``LLMParseError`` with the original *content* as ``raw_response``.
+    """
+    candidate = unwrap_wrapped_turn(content) if unwrap else content
+    try:
+        return schema.model_validate_json(candidate), candidate
     except ValidationError as first_exc:
         if not _looks_like_missing_leading_brace(content):
             raise LLMParseError(
@@ -463,6 +643,8 @@ def _parse_structured_json(schema: type[T], content: str) -> tuple[T, str]:
                 raw_response=content,
             ) from first_exc
         repaired = "{" + content.lstrip()
+        if unwrap:
+            repaired = unwrap_wrapped_turn(repaired)
         try:
             return schema.model_validate_json(repaired), repaired
         except ValidationError as second_exc:
@@ -488,13 +670,14 @@ def get_structured_turn(
     _assert_prompt_within_budget(prompt)
     client = get_llm_client()
     model = resolve_llm_model(model)
+    response_format = build_response_format(schema, response_schema)
 
     try:
         response = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
             temperature=temperature,
-            response_format=build_response_format(schema, response_schema),
+            response_format=response_format,
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
@@ -504,7 +687,9 @@ def get_structured_turn(
         raise RuntimeError("LLM returned empty content")
 
     content = _strip_json_wrapper(content)
-    parsed, content = _parse_structured_json(schema, content)
+    parsed, content = _parse_structured_json(
+        schema, content, unwrap=_response_format_is_wrapped(response_format)
+    )
 
     usage = getattr(response, "usage", None)
     prompt_tokens = getattr(usage, "prompt_tokens", None) if usage else None
@@ -568,7 +753,7 @@ def get_compound_turn(
 ) -> LLMResponse:
     """Run one compound turn.
 
-    With the local provider in ``json_schema`` mode, the per-turn locked-verb
+    With the local provider or OpenRouter in ``json_schema`` mode, the per-turn
     schema is sent: *response_schema* if given, else the one
     ``Session.build_prompt`` remembered for this exact prompt, else the static
     ``AgentCompoundTurn`` schema (fallback).
