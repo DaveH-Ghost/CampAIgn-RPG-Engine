@@ -9,7 +9,10 @@ import pytest
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.area_edit import create_agent_from_args
-from campaign_rpg_engine.llm.affinity_update import build_affinity_update_prompt
+from campaign_rpg_engine.llm.affinity_update import (
+    build_affinity_update_prompt,
+    parse_and_validate_affinity_updates,
+)
 from campaign_rpg_engine.llm.client import concurrent_llm_calls_enabled, set_concurrent_llm_calls
 from campaign_rpg_engine.llm.memory_summary import build_rolling_summary_prompt
 from campaign_rpg_engine.memory import Memory
@@ -547,3 +550,95 @@ def test_original_affinity_call_a_does_not_request_fact_focused_summary():
     mod.record_turn(_turn(2), _ctx(2))
     assert calls.summary
     assert "fact_focused" not in calls.summary[0]
+
+
+# --- stakes-aware affinity scoring ---------------------------------------------
+
+
+def test_call_b_requests_stakes_aware_scoring_with_double_deltas():
+    calls = _Calls()
+    mod = _module(calls)
+    _observe(mod, _obs("npc", "Mira", 'Mira says: "I win!"'))
+    mod.record_turn(_turn(1), _ctx(1))
+    mod.record_turn(_turn(2), _ctx(2))
+    assert calls.affinity[0]["stakes_aware"] is True
+    prompt = build_affinity_update_prompt(
+        agent_name=OWNER,
+        batch_text="Turn 1: hi",
+        candidates=calls.affinity[0]["candidates"],
+        personality="Proud and hates losing.",
+        merge_summaries=True,
+        second_person=True,
+        stakes_aware=True,
+    )
+    assert "from Hero's point of view and personality" in prompt
+    assert "wins and losses, goals" in prompt
+    assert "Proud and hates losing." in prompt
+    assert "a delta of -2, -1, 0, +1, or +2" in prompt
+    assert "Be less forgiving" in prompt
+    assert '"delta": -2|-1|0|1|2' in prompt
+
+
+def test_original_affinity_call_b_is_not_stakes_aware():
+    calls = _Calls()
+    mod = AffinityModule(
+        summary_interval=2,
+        summary_tail=0,
+        background_consolidation=False,
+        _summary_generator=calls.summary_gen,
+        _affinity_generator=calls.affinity_gen,
+    )
+    mod.record_turn(_turn(1), _ctx(1))
+    mod.record_turn(_turn(2), _ctx(2))
+    assert calls.affinity
+    assert "stakes_aware" not in calls.affinity[0]
+    prompt = build_affinity_update_prompt(
+        agent_name=OWNER, batch_text="Turn 1: hi", candidates=calls.affinity[0]["candidates"]
+    )
+    assert "a delta of -1, 0, or +1" in prompt
+    assert "stakes" not in prompt.lower()
+
+
+def test_double_deltas_parse_only_when_allowed_and_stay_clamped():
+    cands = [
+        {"agent_id": "npc", "name": "Mira", "score": 0, "summary": ""},
+        {"agent_id": "hi", "name": "High", "score": 9, "summary": ""},
+        {"agent_id": "top", "name": "Top", "score": 10, "summary": ""},
+    ]
+    raw = '[{"agent_id": "npc", "delta": -2, "summary": "Beat you."}]'
+    rows = parse_and_validate_affinity_updates(raw, candidates=cands, allow_double_delta=True)
+    assert rows[0]["delta"] == -2
+    with pytest.raises(ValueError, match="-1, 0, or 1"):
+        parse_and_validate_affinity_updates(raw, candidates=cands)
+    with pytest.raises(ValueError, match="-2, -1, 0, 1, or 2"):
+        parse_and_validate_affinity_updates(
+            '[{"agent_id": "npc", "delta": 3}]', candidates=cands, allow_double_delta=True
+        )
+    # +2 at 9 becomes +1 (cannot jump past the ladder end).
+    rows = parse_and_validate_affinity_updates(
+        '[{"agent_id": "hi", "delta": 2}]', candidates=cands, allow_double_delta=True
+    )
+    assert next(r for r in rows if r["agent_id"] == "hi")["delta"] == 1
+    with pytest.raises(ValueError, match="at MAX"):
+        parse_and_validate_affinity_updates(
+            '[{"agent_id": "top", "delta": 2}]', candidates=cands, allow_double_delta=True
+        )
+
+
+def test_double_delta_is_applied_and_clamped_in_module():
+    calls = _Calls()
+
+    def minus_two(**kwargs):
+        calls.affinity.append(kwargs)
+        return [
+            {"agent_id": c["agent_id"], "name": c["name"], "delta": -2, "summary": "Beat you."}
+            for c in kwargs["candidates"]
+        ]
+
+    mod = _module(calls)
+    mod._affinity_generator = minus_two
+    mod._affinities = {"npc": {"name": "Mira", "score": -9, "summary": ""}}
+    _observe(mod, _obs("npc", "Mira", 'Mira says: "I win!"'))
+    mod.record_turn(_turn(1), _ctx(1))
+    mod.record_turn(_turn(2), _ctx(2))
+    assert mod.affinities["npc"]["score"] == -10

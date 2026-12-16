@@ -28,6 +28,7 @@ def build_affinity_update_prompt(
     other_agents: Sequence[tuple[str, str]] = (),
     merge_summaries: bool = False,
     second_person: bool = False,
+    stakes_aware: bool = False,
 ) -> str:
     """
     Build the Call B prompt.
@@ -39,6 +40,10 @@ def build_affinity_update_prompt(
     ``second_person=True`` (affinity_2): relationship summaries must address the
     owner as "you" / "your" instead of naming the owner in the third person, and
     prior third-person facts are rewritten into second person when merging.
+    ``stakes_aware=False`` (affinity): deltas are -1, 0, or +1.
+    ``stakes_aware=True`` (affinity_2): deltas may be -2..+2 for big events, the
+    prompt spells out stakes (wins, losses, goals, rivalry) and the owner's
+    personality, and scoring is less forgiving.
     """
     from campaign_rpg_engine.llm.memory_summary import format_consolidation_identity_preamble
 
@@ -88,6 +93,36 @@ When to emit -1: {minus_guidance(score, name)}"""
             "- If the prior summary refers to you in the third person, rewrite those facts\n"
             "  into second person while keeping their meaning.\n"
         )
+    if stakes_aware:
+        delta_phrase = "a delta of -2, -1, 0, +1, or +2"
+        delta_values = "-2|-1|0|1|2"
+        stakes_block = (
+            f"Judge each candidate from {agent_name}'s point of view and personality (above).\n"
+            "Weigh what mattered to them: wins and losses, goals and what they wanted, rivalry,\n"
+            "competition, being beaten, mocked, accused, cheated, helped, praised, or treated\n"
+            "kindly. Something that costs them a goal or a win, or humiliates them, lowers\n"
+            "affinity even if the other agent was polite afterwards; being gracious after\n"
+            "winning does not erase the loss for the loser.\n"
+        )
+        stakes_rules = (
+            "- Be less forgiving: small talk, neutral questions, or merely being nearby is 0.\n"
+            "  Use +1 only for clearly friendly, helpful, or generous behavior toward\n"
+            f"  {agent_name}; use -1 for rudeness, gloating, obstruction, or rivalry that hurts\n"
+            f"  {agent_name}.\n"
+            "- Use +2 or -2 only for big events: winning or losing something important against\n"
+            "  each other, betrayal, rescue, a major kindness or insult, a serious accusation.\n"
+            "- Candidates who did not interact with you in this window get delta 0.\n"
+        )
+        limit_rule = (
+            "- At affinity 9 never emit +2; at affinity 10 never emit +1 or +2. At affinity -9\n"
+            "  never emit -2; at affinity -10 never emit -1 or -2."
+        )
+    else:
+        delta_phrase = "a delta of -1, 0, or +1"
+        delta_values = "-1|0|1"
+        stakes_block = ""
+        stakes_rules = ""
+        limit_rule = "- At affinity 10 never emit +1; at -10 never emit -1."
     return f"""You update relationship affinities for {agent_name} in a grid-area RPG simulation.
 
 {identity}
@@ -97,18 +132,18 @@ Award affinity deltas ONLY from events in that window. Use prior relationship su
 for continuity of the short blurb — do NOT re-score old history that is not reflected
 in this window. Prefer delta 0 when nothing relationship-relevant happened.
 
-For each listed agent, return an updated short relationship summary {summary_mode}
-and a delta of -1, 0, or +1 following the per-score guidance.
+{stakes_block + chr(10) if stakes_block else ""}For each listed agent, return an updated short relationship summary {summary_mode}
+and {delta_phrase} following the per-score guidance.
 
 Rules:
 - Score deltas must come from THIS WINDOW only.
-{summary_rule}
+{stakes_rules}{summary_rule}
 {point_of_view_rule}- Match pronouns and gendered language to {agent_name}'s personality and appearance above
   (do not default to “he” / “she” without that context).
 - Do not invent agents or events.
-- At affinity 10 never emit +1; at -10 never emit -1.
+{limit_rule}
 - Respond with ONLY a JSON array (no markdown fences). Each item:
-  {{"agent_id": "...", "name": "...", "delta": -1|0|1, "summary": "..."}}
+  {{"agent_id": "...", "name": "...", "delta": {delta_values}, "summary": "..."}}
 - Include every listed candidate when possible; omitted candidates are treated as
   delta 0 with no relationship-summary change.
 
@@ -212,6 +247,7 @@ def parse_and_validate_affinity_updates(
     *,
     candidates: list[dict[str, Any]],
     max_summary_chars: int = DEFAULT_RELATIONSHIP_SUMMARY_MAX_CHARS,
+    allow_double_delta: bool = False,
 ) -> list[dict[str, Any]]:
     by_id = {str(c["agent_id"]): c for c in candidates}
     rows = _extract_json_array(raw)
@@ -230,13 +266,21 @@ def parse_and_validate_affinity_updates(
             delta = int(row.get("delta", 0))
         except (TypeError, ValueError) as exc:
             raise ValueError(f"Invalid delta for {agent_id}") from exc
-        if delta not in (-1, 0, 1):
-            raise ValueError(f"Delta for {agent_id} must be -1, 0, or 1 (got {delta})")
+        allowed = (-2, -1, 0, 1, 2) if allow_double_delta else (-1, 0, 1)
+        if delta not in allowed:
+            expected = "-2, -1, 0, 1, or 2" if allow_double_delta else "-1, 0, or 1"
+            raise ValueError(f"Delta for {agent_id} must be {expected} (got {delta})")
         score = int(by_id[agent_id].get("score", 0))
-        if score >= 10 and delta == 1:
-            raise ValueError(f"Cannot +1 affinity for {agent_id} at MAX")
-        if score <= -10 and delta == -1:
-            raise ValueError(f"Cannot -1 affinity for {agent_id} at MIN")
+        if score >= 10 and delta > 0:
+            raise ValueError(f"Cannot +{delta} affinity for {agent_id} at MAX")
+        if score <= -10 and delta < 0:
+            raise ValueError(f"Cannot {delta} affinity for {agent_id} at MIN")
+        if allow_double_delta:
+            # A double step may not jump past the end of the ladder.
+            if score == 9 and delta == 2:
+                delta = 1
+            if score == -9 and delta == -2:
+                delta = -1
         summary = str(row.get("summary", "")).strip()
         if len(summary) > max_summary_chars:
             summary = summary[: max_summary_chars - 1] + "…"
@@ -278,6 +322,7 @@ def generate_affinity_updates(
     other_agents: Sequence[tuple[str, str]] = (),
     merge_summaries: bool = False,
     second_person: bool = False,
+    stakes_aware: bool = False,
 ) -> list[dict[str, Any]]:
     """Call the LLM for affinity deltas + relationship blurbs (Call B)."""
     if not candidates:
@@ -292,6 +337,7 @@ def generate_affinity_updates(
         other_agents=other_agents,
         merge_summaries=merge_summaries,
         second_person=second_person,
+        stakes_aware=stakes_aware,
     )
     raw_output: str | None = None
     turn = turn_number or 0
@@ -305,6 +351,7 @@ def generate_affinity_updates(
             raw,
             candidates=candidates,
             max_summary_chars=max_summary_chars,
+            allow_double_delta=stakes_aware,
         )
 
         tokens = None

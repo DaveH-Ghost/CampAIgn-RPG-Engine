@@ -134,7 +134,7 @@ class Affinity2Module(AffinityModule):
             super()._apply_affinity_consolidation(result, snapshot)
 
     def _affinity_generator_options(self) -> dict[str, Any]:
-        return {"merge_summaries": True, "second_person": True}
+        return {"merge_summaries": True, "second_person": True, "stakes_aware": True}
 
     def _summary_generator_options(self) -> dict[str, Any]:
         return {"fact_focused": True}
