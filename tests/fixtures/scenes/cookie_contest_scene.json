@@ -1,0 +1,323 @@
+{
+  "snapshot_version": 5,
+  "engine_version": "1.7.6",
+  "profile_id": "default_compound",
+  "include_examples": false,
+  "session_turn": 0,
+  "active_agent_id": "agent_barnaby_crumb_01",
+  "active_area_id": "room",
+  "vision_units": "",
+  "vision_units_per_tile": null,
+  "coordinate_mode": "full",
+  "lorebook_char_budget": 4000,
+  "lorebook_scan_config": {
+    "agent_name": true,
+    "agent_personality": true,
+    "agent_description": true,
+    "area_description": true,
+    "memory": true,
+    "passive_vision": true,
+    "recent_events": true
+  },
+  "lorebooks": [],
+  "prompt_blocks": null,
+  "agent_area": {
+    "agent_barnaby_crumb_01": "room",
+    "agent_grixa_01": "room"
+  },
+  "areas": {
+    "room": {
+      "grid": {
+        "min_x": 0,
+        "max_x": 4,
+        "min_y": 0,
+        "max_y": 4
+      },
+      "area_description": "You are in a small room with a hardwood floor and four wooden walls.",
+      "objects": [
+        {
+          "id": "obj_cookie_01",
+          "name": "Cookie",
+          "position": [
+            3,
+            2
+          ],
+          "actions": [
+            "eat"
+          ],
+          "actions_detail": {
+            "eat": {
+              "range": 1,
+              "result": "You eat the cookie. It tastes plain.",
+              "passive_result": "{actor} eats the cookie.",
+              "handler_id": "delete_self",
+              "handler_params": {},
+              "kind": "interact",
+              "enabled": true
+            }
+          },
+          "appearance": "",
+          "blocks_movement": false,
+          "movement_exceptions": [],
+          "width": 1,
+          "height": 1,
+          "hidden": false,
+          "private_data": "",
+          "passive_description": "A cookie.",
+          "description": "A round, golden-brown cookie with a few chocolate chips."
+        },
+        {
+          "id": "obj_cookie_02",
+          "name": "Cookie",
+          "position": [
+            0,
+            3
+          ],
+          "actions": [
+            "eat"
+          ],
+          "actions_detail": {
+            "eat": {
+              "range": 1,
+              "result": "You eat the cookie. It tastes bland and a little dry.",
+              "passive_result": "{actor} eats the cookie.",
+              "handler_id": "delete_self",
+              "handler_params": {},
+              "kind": "interact",
+              "enabled": true
+            }
+          },
+          "appearance": "",
+          "blocks_movement": false,
+          "movement_exceptions": [],
+          "width": 1,
+          "height": 1,
+          "hidden": false,
+          "private_data": "",
+          "passive_description": "A cookie.",
+          "description": "A round, golden-brown cookie with a few chocolate chips."
+        },
+        {
+          "id": "obj_cookie_03",
+          "name": "Cookie",
+          "position": [
+            2,
+            3
+          ],
+          "actions": [
+            "eat"
+          ],
+          "actions_detail": {
+            "eat": {
+              "range": 1,
+              "result": "You eat the cookie. It tastes AMAZINGLY delicious! This is the tasty cookie!",
+              "passive_result": "{actor} eats the cookie.",
+              "handler_id": "delete_self",
+              "handler_params": {},
+              "kind": "interact",
+              "enabled": true
+            }
+          },
+          "appearance": "",
+          "blocks_movement": false,
+          "movement_exceptions": [],
+          "width": 1,
+          "height": 1,
+          "hidden": false,
+          "private_data": "",
+          "passive_description": "A cookie.",
+          "description": "A round, golden-brown cookie with a few chocolate chips."
+        },
+        {
+          "id": "obj_cookie_04",
+          "name": "Cookie",
+          "position": [
+            4,
+            3
+          ],
+          "actions": [
+            "eat"
+          ],
+          "actions_detail": {
+            "eat": {
+              "range": 1,
+              "result": "You eat the cookie. It tastes fine, nothing special.",
+              "passive_result": "{actor} eats the cookie.",
+              "handler_id": "delete_self",
+              "handler_params": {},
+              "kind": "interact",
+              "enabled": true
+            }
+          },
+          "appearance": "",
+          "blocks_movement": false,
+          "movement_exceptions": [],
+          "width": 1,
+          "height": 1,
+          "hidden": false,
+          "private_data": "",
+          "passive_description": "A cookie.",
+          "description": "A round, golden-brown cookie with a few chocolate chips."
+        },
+        {
+          "id": "obj_cookie_05",
+          "name": "Cookie",
+          "position": [
+            0,
+            4
+          ],
+          "actions": [
+            "eat"
+          ],
+          "actions_detail": {
+            "eat": {
+              "range": 1,
+              "result": "You eat the cookie. It tastes plain and crumbly.",
+              "passive_result": "{actor} eats the cookie.",
+              "handler_id": "delete_self",
+              "handler_params": {},
+              "kind": "interact",
+              "enabled": true
+            }
+          },
+          "appearance": "",
+          "blocks_movement": false,
+          "movement_exceptions": [],
+          "width": 1,
+          "height": 1,
+          "hidden": false,
+          "private_data": "",
+          "passive_description": "A cookie.",
+          "description": "A round, golden-brown cookie with a few chocolate chips."
+        },
+        {
+          "id": "obj_cookie_06",
+          "name": "Cookie",
+          "position": [
+            4,
+            4
+          ],
+          "actions": [
+            "eat"
+          ],
+          "actions_detail": {
+            "eat": {
+              "range": 1,
+              "result": "You eat the cookie. It tastes okay, just an ordinary cookie.",
+              "passive_result": "{actor} eats the cookie.",
+              "handler_id": "delete_self",
+              "handler_params": {},
+              "kind": "interact",
+              "enabled": true
+            }
+          },
+          "appearance": "",
+          "blocks_movement": false,
+          "movement_exceptions": [],
+          "width": 1,
+          "height": 1,
+          "hidden": false,
+          "private_data": "",
+          "passive_description": "A cookie.",
+          "description": "A round, golden-brown cookie with a few chocolate chips."
+        }
+      ],
+      "decorations": [],
+      "recent_events": [
+        {
+          "session_turn": 0,
+          "text": "GAME MASTER: A tray of six cookies has been set out in this room. One of the cookies is the tasty cookie and the other five are ordinary. They all look exactly the same. Whoever eats the tasty cookie WINS the game!"
+        }
+      ]
+    }
+  },
+  "agents": [
+    {
+      "id": "agent_barnaby_crumb_01",
+      "name": "Barnaby Crumb",
+      "personality": "You are Barnaby Crumb, a smug halfling pastry critic with a legendary nose. You are convinced you can identify the tasty cookie by smell alone, and you look down on goblin table manners. You want to WIN this contest: find and eat the tasty cookie before Grixa does. Do not wander off to explore or inspect things for fun; sniff out the tasty cookie, eat it, and make cutting remarks about Grixa's manners.",
+      "position": [
+        1,
+        1
+      ],
+      "passive_description": "A plump halfling in a velvet waistcoat, nose lifted, sniffing the air with great seriousness.",
+      "description": "A well-fed halfling gentleman with curly chestnut hair, a velvet waistcoat stretched over a round belly, and a silk napkin tucked into his collar. He holds a small tasting notebook and sniffs the air like a wine expert.",
+      "passive_result": "",
+      "last_action": null,
+      "appearance": "",
+      "move_speed": null,
+      "blocks_movement": true,
+      "movement_exceptions": [],
+      "is_player": false,
+      "private_data": "",
+      "area_id": "room",
+      "memory": {
+        "looked_at": [],
+        "ever_looked": [],
+        "module_id": "recent_turns",
+        "module_state": {
+          "window": 10,
+          "total_turns": 0,
+          "turns": [],
+          "witnessed_before": [],
+          "pending": [
+            {
+              "session_turn": 0,
+              "actor_id": "__area__",
+              "actor_name": "Environment",
+              "text": "GAME MASTER: A tray of six cookies has been set out in this room. One of the cookies is the tasty cookie and the other five are ordinary. They all look exactly the same. Whoever eats the tasty cookie WINS the game!",
+              "actor_position": [
+                -1,
+                -1
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "agent_grixa_01",
+      "name": "Grixa",
+      "personality": "You are Grixa, a chatty, cute goblin girl who is extremely proud of herself. You talk a lot, brag about how clever, fast, and amazing goblins (especially you) are, and you absolutely hate losing. You love cookies and you love winning even more. Tease Barnaby, boast when things go your way, and never admit defeat.",
+      "position": [
+        3,
+        0
+      ],
+      "passive_description": "A small green goblin girl with a big grin and a sparkly hairpin.",
+      "description": "A cute little goblin girl with bright green skin, oversized pointed ears, and a sparkly pink hairpin. She stands with her hands on her hips and looks very pleased with herself.",
+      "passive_result": "",
+      "last_action": null,
+      "appearance": "",
+      "move_speed": null,
+      "blocks_movement": true,
+      "movement_exceptions": [],
+      "is_player": false,
+      "private_data": "",
+      "area_id": "room",
+      "memory": {
+        "looked_at": [],
+        "ever_looked": [],
+        "module_id": "recent_turns",
+        "module_state": {
+          "window": 10,
+          "total_turns": 0,
+          "turns": [],
+          "witnessed_before": [],
+          "pending": [
+            {
+              "session_turn": 0,
+              "actor_id": "__area__",
+              "actor_name": "Environment",
+              "text": "GAME MASTER: A tray of six cookies has been set out in this room. One of the cookies is the tasty cookie and the other five are ordinary. They all look exactly the same. Whoever eats the tasty cookie WINS the game!",
+              "actor_position": [
+                -1,
+                -1
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "extensions": {}
+}

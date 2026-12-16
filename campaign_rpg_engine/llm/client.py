@@ -6,7 +6,10 @@ LLM client for OpenAI-compatible providers (OpenRouter, Featherless, local).
 
 from __future__ import annotations
 
+import hashlib
 import os
+import threading
+from collections import OrderedDict
 from typing import TypeVar
 
 from dotenv import load_dotenv
@@ -48,6 +51,8 @@ DEFAULT_LOCAL_LLM_API_KEY = "local"
 LOCAL_LLM_FORCE_JSON_ENV = "LOCAL_LLM_FORCE_JSON"
 _FORCE_JSON_SCHEMA_VALUES = frozenset({"1", "true", "on", "yes", "json_schema", "schema"})
 _FORCE_JSON_OBJECT_VALUES = frozenset({"json", "json_object"})
+# Static (pre-locked-verbs) schema from the AgentCompoundTurn model, for A/B runs.
+_FORCE_JSON_STATIC_SCHEMA_VALUES = frozenset({"json_schema_static", "static_schema", "static"})
 
 # Back-compat alias used by older call sites / docs.
 DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL)
@@ -328,25 +333,57 @@ def local_force_json_mode() -> str | None:
     value = os.getenv(LOCAL_LLM_FORCE_JSON_ENV, "").strip().lower()
     if value in _FORCE_JSON_SCHEMA_VALUES:
         return "json_schema"
+    if value in _FORCE_JSON_STATIC_SCHEMA_VALUES:
+        return "json_schema_static"
     if value in _FORCE_JSON_OBJECT_VALUES:
         return "json_object"
     return None
 
 
-def build_response_format(schema: type[BaseModel]) -> dict:
-    """
-    Response format for structured turns.
+def dynamic_turn_schema_enabled() -> bool:
+    """True when compound turns should send the per-turn locked-verb schema.
 
-    Default: ``json_object`` (unchanged). For the local provider with
-    ``local_force_json_mode() == "json_schema"``, send the Pydantic model's JSON
-    schema so servers that support it (Ollama's OpenAI-compatible endpoint,
-    llama.cpp, vLLM) constrain decoding to the turn shape.
+    Only for the local provider with ``LOCAL_LLM_FORCE_JSON=json_schema``.
     """
-    if get_llm_provider() != PROVIDER_LOCAL:
-        return {"type": "json_object"}
-    mode = local_force_json_mode()
-    if mode != "json_schema":
-        return {"type": "json_object"}
+    return get_llm_provider() == PROVIDER_LOCAL and local_force_json_mode() == "json_schema"
+
+
+# Per-turn schemas built alongside a prompt (Session.build_prompt), keyed by a
+# hash of the prompt text, so existing callers of ``get_compound_turn(prompt)``
+# (Studio, scripts) pick up the locked-verb schema without signature changes.
+_TURN_SCHEMA_CACHE_MAX = 32
+_turn_schema_cache: OrderedDict[str, dict] = OrderedDict()
+_turn_schema_lock = threading.Lock()
+
+
+def _prompt_key(prompt: str) -> str:
+    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+
+
+def remember_turn_schema(prompt: str, schema: dict | None) -> None:
+    """Associate a per-turn response schema with *prompt* (None clears it)."""
+    key = _prompt_key(prompt)
+    with _turn_schema_lock:
+        _turn_schema_cache.pop(key, None)
+        if schema is None:
+            return
+        _turn_schema_cache[key] = schema
+        while len(_turn_schema_cache) > _TURN_SCHEMA_CACHE_MAX:
+            _turn_schema_cache.popitem(last=False)
+
+
+def lookup_turn_schema(prompt: str) -> dict | None:
+    """Return the per-turn schema remembered for *prompt*, if any."""
+    with _turn_schema_lock:
+        return _turn_schema_cache.get(_prompt_key(prompt))
+
+
+def clear_turn_schemas() -> None:
+    with _turn_schema_lock:
+        _turn_schema_cache.clear()
+
+
+def _static_json_schema_format(schema: type[BaseModel]) -> dict:
     return {
         "type": "json_schema",
         "json_schema": {
@@ -354,6 +391,40 @@ def build_response_format(schema: type[BaseModel]) -> dict:
             "schema": schema.model_json_schema(),
         },
     }
+
+
+def build_response_format(
+    schema: type[BaseModel],
+    response_schema: dict | None = None,
+) -> dict:
+    """
+    Response format for structured turns.
+
+    Default: ``json_object`` (unchanged). For the local provider with
+    ``LOCAL_LLM_FORCE_JSON=json_schema``: send *response_schema* (the per-turn
+    locked-verb schema) when given, else the Pydantic model's static JSON
+    schema. ``json_schema_static`` always sends the static schema. Servers that
+    support it (Ollama's OpenAI-compatible endpoint, llama.cpp, vLLM) constrain
+    decoding to that shape. Other providers always get ``json_object``.
+    """
+    if get_llm_provider() != PROVIDER_LOCAL:
+        return {"type": "json_object"}
+    mode = local_force_json_mode()
+    if mode == "json_schema_static":
+        return _static_json_schema_format(schema)
+    if mode != "json_schema":
+        return {"type": "json_object"}
+    if isinstance(response_schema, dict) and response_schema:
+        from campaign_rpg_engine.llm.turn_schema import LOCKED_TURN_SCHEMA_NAME
+
+        return {
+            "type": "json_schema",
+            "json_schema": {
+                "name": LOCKED_TURN_SCHEMA_NAME,
+                "schema": response_schema,
+            },
+        }
+    return _static_json_schema_format(schema)
 
 
 def _assert_prompt_within_budget(prompt: str) -> None:
@@ -406,8 +477,14 @@ def get_structured_turn(
     schema: type[T],
     model: str | None = None,
     temperature: float = 0.7,
+    response_schema: dict | None = None,
 ) -> LLMResponse:
-    """Send prompt to LLM and parse JSON into the given Pydantic schema."""
+    """Send prompt to LLM and parse JSON into the given Pydantic schema.
+
+    *response_schema* is an optional JSON Schema dict to send instead of the
+    model's static schema (local provider json_schema mode only); the reply is
+    still parsed and validated with *schema*.
+    """
     _assert_prompt_within_budget(prompt)
     client = get_llm_client()
     model = resolve_llm_model(model)
@@ -417,7 +494,7 @@ def get_structured_turn(
             model=model,
             messages=[{"role": "user", "content": prompt}],
             temperature=temperature,
-            response_format=build_response_format(schema),
+            response_format=build_response_format(schema, response_schema),
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
@@ -483,7 +560,23 @@ def get_text_completion(
     )
 
 
-def get_compound_turn(prompt: str, **kwargs) -> LLMResponse:
+def get_compound_turn(
+    prompt: str,
+    *,
+    response_schema: dict | None = None,
+    **kwargs,
+) -> LLMResponse:
+    """Run one compound turn.
+
+    With the local provider in ``json_schema`` mode, the per-turn locked-verb
+    schema is sent: *response_schema* if given, else the one
+    ``Session.build_prompt`` remembered for this exact prompt, else the static
+    ``AgentCompoundTurn`` schema (fallback).
+    """
     from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 
-    return get_structured_turn(prompt, AgentCompoundTurn, **kwargs)
+    if response_schema is None and dynamic_turn_schema_enabled():
+        response_schema = lookup_turn_schema(prompt)
+    return get_structured_turn(
+        prompt, AgentCompoundTurn, response_schema=response_schema, **kwargs
+    )

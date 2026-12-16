@@ -1,0 +1,180 @@
+"""
+Per-turn locked-verb response schema (2.0 dev).
+
+Builds a JSON Schema for one compound turn from what the acting agent can see
+right now, so grammar-constrained decoding (``response_format`` json_schema)
+only allows valid ``target -> verb`` pairs for ``interact``:
+
+* parity with engine validation: every enum is derived from the same function
+  the engine uses to accept or reject that field, so the schema can never
+  grammar-block an action the engine would accept this turn:
+  - ``interact``: one variant per object, ``target`` ``const`` the object id and
+    ``verb`` an ``enum`` of exactly the action names
+    ``actions.interact.validate_interact_request`` accepts (``[far]`` ones
+    included: the validator does not check range, interact paths closer);
+    hidden / deleted objects, disabled or trigger actions and agents are
+    rejected by that validator, so they never appear;
+  - ``look``: ``enum`` of ``perception.get_visible_look_target_ids`` (what
+    ``perform_look`` checks) or null;
+  - ``verb`` action: ``enum`` of the turn-verb registry the validator looks up;
+* escape hatches stay available every turn: ``emote`` (free verb, free-text or
+  null target, which the engine accepts), ``verb`` (when any verbs are
+  registered), and ``none``; ``move`` and ``say`` are free strings or null.
+
+The schema keeps to widely supported JSON Schema features: ``type``, ``enum``,
+``const``, ``anyOf``, ``required``, ``additionalProperties: false``. The root
+is an ``anyOf`` of object variants that share the flat compact keys the parser
+already expects, so :class:`AgentCompoundTurn` parsing and engine validation
+are unchanged (engine validation remains the safety net).
+
+Note for the separate OpenRouter item: OpenAI strict mode requires an object
+root (no root ``anyOf``); Ollama / llama.cpp grammars accept it.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from campaign_rpg_engine.agent import Agent
+    from campaign_rpg_engine.area import Area
+
+LOCKED_TURN_SCHEMA_NAME = "AgentCompoundTurnLocked"
+
+# Same key order as AgentCompoundTurn (reasoning first so the model plans first).
+TURN_KEYS: tuple[str, ...] = ("reasoning", "move", "look", "action", "target", "verb", "say")
+
+_NULL: dict[str, Any] = {"type": "null"}
+_STRING: dict[str, Any] = {"type": "string"}
+
+
+def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"anyOf": [schema, dict(_NULL)]}
+
+
+def _ids_or_null(ids: list[str]) -> dict[str, Any]:
+    if not ids:
+        return dict(_NULL)
+    return _nullable({"type": "string", "enum": list(ids)})
+
+
+def interact_targets_for_agent(agent: Agent, area: Area) -> dict[str, list[str]]:
+    """Map object id -> action names the engine's interact validator accepts now.
+
+    Single source of truth: delegates to
+    :func:`campaign_rpg_engine.actions.interact.get_valid_interact_targets`,
+    which runs ``validate_interact_request`` (the exact gate ``interact_phases``
+    uses) over every object/action in the area. Nothing is hand-listed and
+    the prompt text is never parsed.
+    """
+    from campaign_rpg_engine.actions.interact import get_valid_interact_targets
+
+    return get_valid_interact_targets(agent, area)
+
+
+def _variant(
+    common: dict[str, dict[str, Any]],
+    *,
+    action: str,
+    target: dict[str, Any],
+    verb: dict[str, Any],
+) -> dict[str, Any]:
+    props = {
+        "reasoning": common["reasoning"],
+        "move": common["move"],
+        "look": common["look"],
+        "action": {"type": "string", "const": action},
+        "target": target,
+        "verb": verb,
+        "say": common["say"],
+    }
+    return {
+        "type": "object",
+        "properties": props,
+        "required": list(TURN_KEYS),
+        "additionalProperties": False,
+    }
+
+
+def build_locked_turn_schema(
+    agent: Agent,
+    area: Area,
+    *,
+    turn_verbs: list[str] | None = None,
+) -> dict[str, Any]:
+    """Return the per-turn JSON Schema (root ``anyOf`` of action variants)."""
+    from campaign_rpg_engine.perception import get_visible_look_target_ids
+
+    if turn_verbs is None:
+        from campaign_rpg_engine.turn_verbs.registry import list_registered_turn_verbs
+
+        turn_verbs = list_registered_turn_verbs()
+
+    visible_ids = list(dict.fromkeys(get_visible_look_target_ids(agent, area)))
+    common: dict[str, dict[str, Any]] = {
+        "reasoning": dict(_STRING),
+        # move stays free text ("x,y" or an entity id); the engine validates it.
+        "move": _nullable(dict(_STRING)),
+        "look": _ids_or_null(visible_ids),
+        "say": _nullable(dict(_STRING)),
+    }
+
+    variants: list[dict[str, Any]] = []
+    for target_id, verbs in interact_targets_for_agent(agent, area).items():
+        variants.append(
+            _variant(
+                common,
+                action="interact",
+                target={"type": "string", "const": target_id},
+                verb={"type": "string", "enum": list(verbs)},
+            )
+        )
+    variants.append(
+        # Emote accepts any free-text target (or none), so it is not locked.
+        _variant(
+            common,
+            action="emote",
+            target=_nullable(dict(_STRING)),
+            verb=dict(_STRING),
+        )
+    )
+    registered = [v for v in turn_verbs if v]
+    if registered:
+        variants.append(
+            _variant(
+                common,
+                action="verb",
+                target=_nullable(dict(_STRING)),
+                verb={"type": "string", "enum": registered},
+            )
+        )
+    variants.append(_variant(common, action="none", target=dict(_NULL), verb=dict(_NULL)))
+    return {"anyOf": variants}
+
+
+def summarize_locked_turn_schema(schema: dict[str, Any]) -> list[str]:
+    """Short human-readable lines (``action target=... verb=...``) for logs."""
+    lines: list[str] = []
+    for variant in schema.get("anyOf", []):
+        props = variant.get("properties", {})
+        action = props.get("action", {}).get("const", "?")
+        target = props.get("target", {})
+        verb = props.get("verb", {})
+        if "const" in target:
+            tgt = target["const"]
+        elif target.get("type") == "null":
+            tgt = "null"
+        elif "enum" in target.get("anyOf", [{}])[0]:
+            tgt = "visible id or null"
+        elif "anyOf" in target:
+            tgt = "any or null"
+        else:
+            tgt = "any"
+        if "enum" in verb:
+            vb = "[" + ", ".join(verb["enum"]) + "]"
+        elif verb.get("type") == "null":
+            vb = "null"
+        else:
+            vb = "free text"
+        lines.append(f"{action} target={tgt} verb={vb}")
+    return lines

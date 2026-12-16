@@ -310,25 +310,26 @@ def _execute_interact_action(
     )
 
 
-def interact_phases(
+def validate_interact_request(
     agent: Agent,
     area: Area,
     target_id: str,
     action_name: str,
-    *,
-    session: Session | None = None,
-    source_area_id: str | None = None,
-    trigger_fired=None,
-) -> InteractPhaseResult:
-    """Run interact with separate path-move and action outcomes for compound turns."""
+) -> tuple[Object, ObjectAction] | ActionOutcome:
+    """Validate an interact target + verb before any pathing.
+
+    Returns ``(obj, action)`` when the engine accepts the pair this turn, else
+    the rejection ``ActionOutcome``. This is the single gate ``interact_phases``
+    uses, and ``get_valid_interact_targets`` (the locked-verb response schema)
+    is derived from it, so the schema can never leave out a pair this accepts.
+    Range is not checked here: out-of-range ([far]) actions are accepted and
+    the agent paths closer (the too-far result comes after pathing).
+    """
 
     obj = area.get_object_by_id(target_id)
 
     if obj is None:
-        return InteractPhaseResult(
-            path_move=None,
-            outcome=ActionOutcome(result="That object does not exist."),
-        )
+        return ActionOutcome(result="That object does not exist.")
 
     action = obj.actions.get(action_name)
 
@@ -344,36 +345,64 @@ def interact_phases(
             )
         else:
             hint = f" {obj.name} has no interact actions. For roleplay, use action emote instead."
-        return InteractPhaseResult(
-            path_move=None,
-            outcome=ActionOutcome(
-                result=(f"'{action_name}' is not an action you can perform on {obj.name}.{hint}"),
-            ),
+        return ActionOutcome(
+            result=(f"'{action_name}' is not an action you can perform on {obj.name}.{hint}"),
         )
 
     if action.kind == "trigger":
-        return InteractPhaseResult(
-            path_move=None,
-            outcome=ActionOutcome(
-                result=(f"'{action_name}' is a trigger, not an interact action on {obj.name}."),
-            ),
+        return ActionOutcome(
+            result=(f"'{action_name}' is a trigger, not an interact action on {obj.name}."),
         )
 
     if not action.enabled:
-        return InteractPhaseResult(
-            path_move=None,
-            outcome=ActionOutcome(
-                result=(f"'{action_name}' is not available on {obj.name}."),
-            ),
+        return ActionOutcome(
+            result=(f"'{action_name}' is not available on {obj.name}."),
         )
 
     if not is_object_in_passive_vision(agent, area, target_id):
-        return InteractPhaseResult(
-            path_move=None,
-            outcome=ActionOutcome(
-                result=f"You can't reach {obj.name} from here.",
-            ),
+        return ActionOutcome(
+            result=f"You can't reach {obj.name} from here.",
         )
+
+    return obj, action
+
+
+def get_valid_interact_targets(agent: Agent, area: Area) -> dict[str, list[str]]:
+    """Map target id -> sorted action names that ``validate_interact_request`` accepts.
+
+    Candidates are every object in the agent's area and every action defined
+    on it (the validator only ever resolves area objects and their ``actions``;
+    agents and unknown ids are always rejected). Objects with no accepted
+    action are omitted.
+    """
+    out: dict[str, list[str]] = {}
+    for obj in area.get_objects():
+        names = [
+            name
+            for name in sorted(obj.actions)
+            if not isinstance(validate_interact_request(agent, area, obj.id, name), ActionOutcome)
+        ]
+        if names:
+            out[obj.id] = names
+    return out
+
+
+def interact_phases(
+    agent: Agent,
+    area: Area,
+    target_id: str,
+    action_name: str,
+    *,
+    session: Session | None = None,
+    source_area_id: str | None = None,
+    trigger_fired=None,
+) -> InteractPhaseResult:
+    """Run interact with separate path-move and action outcomes for compound turns."""
+
+    checked = validate_interact_request(agent, area, target_id, action_name)
+    if isinstance(checked, ActionOutcome):
+        return InteractPhaseResult(path_move=None, outcome=checked)
+    obj, action = checked
 
     start_pos = agent.position
 

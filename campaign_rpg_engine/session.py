@@ -493,7 +493,7 @@ class Session:
         agent = self._resolve_agent_or_active(name_or_id)
         area = self.get_area_for_agent(agent)
         ctx = build_prompt_context(agent, area)
-        return self.profile.build_prompt(
+        prompt = self.profile.build_prompt(
             ctx,
             include_examples=self.include_examples,
             blocks=self.get_prompt_blocks(),
@@ -508,6 +508,45 @@ class Session:
             lorebook_scan_config=self.lorebook_scan_config,
             passive_vision=ctx.passive_vision,
         )
+        self._remember_turn_schema(prompt, agent, area)
+        return prompt
+
+    def _remember_turn_schema(self, prompt: str, agent: Agent, area: Area) -> None:
+        """Stash the per-turn locked-verb schema for ``get_compound_turn(prompt)``."""
+        from campaign_rpg_engine.llm.client import (
+            dynamic_turn_schema_enabled,
+            remember_turn_schema,
+        )
+
+        if not dynamic_turn_schema_enabled():
+            return
+        remember_turn_schema(prompt, self._build_turn_response_schema(agent, area))
+
+    def build_turn_response_schema(self, name_or_id: str | None = None) -> dict | None:
+        """Per-turn locked-verb JSON Schema for an agent (default: active).
+
+        Built from the agent's current vision (see
+        :mod:`campaign_rpg_engine.llm.turn_schema`). Returns None if building
+        fails, so callers fall back to the static schema.
+        """
+        agent = self._resolve_agent_or_active(name_or_id)
+        area = self.get_area_for_agent(agent)
+        return self._build_turn_response_schema(agent, area)
+
+    def _build_turn_response_schema(self, agent: Agent, area: Area) -> dict | None:
+        from campaign_rpg_engine.llm.turn_schema import build_locked_turn_schema
+
+        try:
+            return build_locked_turn_schema(agent, area)
+        except Exception:  # noqa: BLE001 - fall back to the static schema
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Locked-verb turn schema build failed for %s; using static schema",
+                agent.id,
+                exc_info=True,
+            )
+            return None
 
     def list_lorebooks(self) -> list:
         """Return loaded lorebooks sorted by id."""
