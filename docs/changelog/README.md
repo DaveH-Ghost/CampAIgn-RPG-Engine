@@ -15,6 +15,22 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 - `LOCAL_LLM_API_KEY` is optional (default `local`; Ollama ignores it, the OpenAI SDK just needs a non-empty key).
 - `LOCAL_LLM_MODEL` is required for the local provider (no default, since local model names vary); a clear error is raised if it is missing.
 - Tests for the local provider with a mocked client (no network).
+- New `affinity_2` memory module (display name "Affinity 2.0"), a subclass of `affinity`; the original `affinity` module is unchanged:
+  - Relationship lines only for agents with a non-zero score or a relationship summary (present or mentioned); no "don't really have much of an opinion" filler for strangers. Score-0 agents with a summary render as "Neutral toward NAME (0): ...".
+  - Verbatim detail buffer capped by `memory-budget` (default 3000 chars, 200–8000), newest blocks first with older turns step-trimmed; reuses the salient_turns block helpers.
+  - Affinity update candidates are only agents who spoke in the owner's presence, acted toward the owner, were targeted by the owner, or were mentioned; co-presence alone no longer counts.
+  - Call B (affinity deltas) is skipped when no candidate interacted in the window; Call A (rolling summary) still runs.
+  - Relationship summaries are merged with the prior summary (keep important facts, add new ones) instead of fully replaced; relationship summary cap 400 chars.
+  - `render()` no longer writes state; directory updates moved to record/observe paths, and state access is guarded by a lock so background consolidation cannot race the prompt render.
+  - Honors the concurrent LLM calls setting and saves/restores its extra fields (`char_budget`, `recency_floor`, `owner_name`).
+  - Defaults: summary interval 10, summary max 4000 chars, detail tail 2.
+  - Create-agent flags: `memory affinity_2 [memory-budget N] [memory-summary-interval N] [memory-summary-max N] [memory-summary-tail N]`.
+- `build_affinity_update_prompt` / `generate_affinity_updates` accept `merge_summaries` (default `False`, unchanged prompt).
+
+### Changed
+
+- salient_turns block building and budget selection moved into reusable module-level helpers (`build_render_blocks`, `select_blocks_for_budget` with an optional `newest_first` mode, `render_selected_blocks`); no behavior change.
+- Rolling summary / affinity consolidation split into overridable hooks (`_ingest_own_turn`, `_build_consolidation_snapshot`, `_start_consolidation`, `_candidates_from_ids`, `_affinity_generator_options`); no behavior change.
 
 ---
 

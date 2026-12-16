@@ -99,9 +99,11 @@ Returns **`AreaTemplateMutationResult`** from `spawn_area_from_template`.
 | `run_named_handler(...)` | Invoke any registered handler by id with explicit params (1.4.2) |
 | `collect_prefixed_params(...)` | Strip a branch prefix from nested handler params (1.4.2) |
 | `handler_catalog_entry(id)` | Catalog dict with description, ``param_fields``, ``summary_template`` (1.4.2) |
-| `loaded_module_ids()` | Built-in memory module ids (`recent_turns`, `salient_turns`, `rolling_summary`, `affinity`) |
+| `loaded_module_ids()` | Built-in memory module ids (`recent_turns`, `salient_turns`, `rolling_summary`, `affinity`, `affinity_2`) |
 | `MemoryModule` | Protocol type |
 | `AffinityModule` | Relationships (-10…+10) + rolling summary (1.5.0) |
+| `Affinity2Module` | Affinity 2.0 (`affinity_2`, 2.0 dev): interaction-gated updates, merged relationship summaries, budgeted detail |
+| `AFFINITY2_DEFAULT_CHAR_BUDGET` / `AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS` / `AFFINITY2_DEFAULT_SUMMARY_TAIL` / `AFFINITY2_DEFAULT_RELATIONSHIP_SUMMARY_MAX_CHARS` / `AFFINITY2_DISPLAY_NAME` | Affinity 2.0 defaults (2.0 dev) |
 | `AFFINITY_MIN` / `AFFINITY_MAX` / `DEFAULT_RELATIONSHIP_SUMMARY_MAX_CHARS` | Affinity constants (1.5.0) |
 
 ### Plugin primitives (1.2.0)
