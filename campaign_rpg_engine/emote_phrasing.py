@@ -104,16 +104,41 @@ def emote_text_names_target(verb: str, target_phrase: str) -> bool:
     return False
 
 
-def format_emote_line(actor_name: str, action_name: str, target_phrase: str) -> str:
+# Prepositions an emote text may already end with ("shook a finger at", "waved to").
+_TRAILING_PREPOSITIONS = frozenset({"at", "to", "toward", "towards", "with", "on", "for"})
+
+
+def emote_text_ends_with_preposition(verb: str) -> bool:
+    """True when the last word of *verb* is a preposition (trailing punctuation ignored)."""
+    words = (verb or "").rstrip(" \t.!?,;:\u2026\"'\u201d\u2019").split()
+    if not words:
+        return False
+    return words[-1].strip("\"'\u201c\u201d").casefold() in _TRAILING_PREPOSITIONS
+
+
+def format_emote_line(
+    actor_name: str,
+    action_name: str,
+    target_phrase: str,
+    target_id: str = "",
+) -> str:
     """
     Format a third-person emote line tagged as cosmetic roleplay.
 
-    ``at <target>`` is not appended when the emote text already names the target.
+    The target is not appended when the emote text already names the target
+    (by its shown phrase or its *target_id*). When the emote text already ends
+    with a preposition (``shook a finger at``, ``waved to``), only the target is
+    appended, so the preposition is not doubled.
     """
     verb = normalize_emote_verb(actor_name, action_name)
     phrase = (target_phrase or "").strip()
-    if not phrase or emote_text_names_target(verb, phrase):
+    names_target = emote_text_names_target(verb, phrase) or (
+        bool(phrase) and emote_text_names_target(verb, target_id)
+    )
+    if not phrase or names_target:
         body = f"{actor_name} {verb}."
+    elif emote_text_ends_with_preposition(verb):
+        body = f"{actor_name} {verb} {phrase}."
     else:
         body = f"{actor_name} {verb} at {phrase}."
     return f"{EMOTE_TAG} {body}"

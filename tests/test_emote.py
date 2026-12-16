@@ -133,6 +133,47 @@ def test_emote_does_not_repeat_target_already_named_in_text():
     assert format_emote_line("Bob", "looked annoyed", "Ann") == "[emote] Bob looked annoyed at Ann."
 
 
+
+def test_emote_text_ending_in_preposition_does_not_double_it():
+    # Emote text already ends in "at": append only the target.
+    assert format_emote_line("Barnaby", "shook a finger at", "Explorer") == (
+        "[emote] Barnaby shook a finger at Explorer."
+    )
+    # Other trailing prepositions are kept as written, with no extra "at".
+    assert format_emote_line("Grixa", "waved to", "Explorer") == "[emote] Grixa waved to Explorer."
+    assert format_emote_line("Grixa", "leaned towards", "Goblin") == (
+        "[emote] Grixa leaned towards Goblin."
+    )
+    # Case-insensitive, trailing punctuation and whitespace ignored.
+    assert format_emote_line("Grixa", "glared AT! ", "Explorer") == "[emote] Grixa glared AT! Explorer."
+    # No trailing preposition: existing "at <target>" format.
+    assert format_emote_line("Grixa", "waved", "Explorer") == "[emote] Grixa waved at Explorer."
+    # Whole word only: "bat" does not end in the preposition "at".
+    assert format_emote_line("Grixa", "swung a bat", "Explorer") == (
+        "[emote] Grixa swung a bat at Explorer."
+    )
+    # Target already named in the text: nothing appended.
+    assert format_emote_line("Barnaby", "shook a finger at Explorer", "Explorer") == (
+        "[emote] Barnaby shook a finger at Explorer."
+    )
+
+
+def test_emote_does_not_append_target_named_by_id():
+    area = create_initial_area()
+    agent = area.get_agent()
+    goblin = Agent(
+        id="agent_goblin_01",
+        name="Goblin",
+        personality="x",
+        description="x",
+        position=(0, 0),
+    )
+    area.add_agent(goblin)
+    outcome = emote(agent, area, goblin.id, "waved at agent_goblin_01")
+    assert outcome.result == "[emote] Explorer waved at agent_goblin_01."
+    assert outcome.passive_result == "[emote] Explorer waved at agent_goblin_01."
+
+
 def test_emote_action_result_has_no_duplicate_target():
     area = create_initial_area()
     agent = area.get_agent()

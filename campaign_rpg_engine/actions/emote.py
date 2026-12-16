@@ -27,6 +27,6 @@ def emote(agent: Agent, area: Area, target: str, action_name: str) -> ActionOutc
     actor_phrase = emote_target_phrase_for_actor(area, agent, target_id)
     neutral_phrase = emote_target_phrase_neutral(area, target_id)
     return ActionOutcome(
-        result=format_emote_line(agent.name, verb, actor_phrase),
-        passive_result=format_emote_line(agent.name, verb, neutral_phrase),
+        result=format_emote_line(agent.name, verb, actor_phrase, target_id),
+        passive_result=format_emote_line(agent.name, verb, neutral_phrase, target_id),
     )

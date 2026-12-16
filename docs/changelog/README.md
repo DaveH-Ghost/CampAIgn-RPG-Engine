@@ -50,6 +50,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
   - The rolling summary prompt (Call A) is fact-focused: lasting facts only, no grid coordinates or moment-to-moment positions, formatted as a "Key facts:" bullet list plus a "Recently:" paragraph, aiming for about 800-1200 characters. The max cap stays configurable (`memory-summary-max`). Opt-in `fact_focused` flag; the default summary prompt is unchanged.
   - Affinity scoring is stakes-aware and less forgiving: the update prompt weighs the owner's personality and stakes (wins, losses, goals, rivalry), and deltas may be -2..+2 for big events (still clamped to -10..10; +/-2 at +/-9 becomes +/-1). Opt-in `stakes_aware` flag; the default prompt and parser are unchanged.
 - Emotes: `at <target>` is no longer appended when the emote text already names the target (case-insensitive whole-word check), fixing lines like "pointed accusingly at the Explorer at Explorer".
+- Emotes: fixed doubled prepositions like "shook a finger at at Explorer". When the emote text already ends with a preposition (at, to, toward, towards, with, on, for; case-insensitive, trailing punctuation ignored), only the target is appended. The target is also no longer appended when the emote text names the target by its id. Other emotes keep the existing `at <target>` format.
 
 ### Changed
 

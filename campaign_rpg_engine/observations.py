@@ -50,7 +50,7 @@ def _witness_text_for_emote(
     if not target:
         return format_emote_line(actor.name, action_name, "")
     phrase = emote_target_phrase_for_witness(area, target, observer)
-    return format_emote_line(actor.name, action_name, phrase)
+    return format_emote_line(actor.name, action_name, phrase, target)
 
 
 def _witness_text_for_step(
