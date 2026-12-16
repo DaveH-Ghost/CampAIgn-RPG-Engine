@@ -125,7 +125,10 @@ def test_build_compound_prompt_sections():
 
     assert "You are Explorer" in prompt
     assert "Passive Vision:" in prompt
-    assert prompt.index("Passive Vision:") < prompt.index("Compound turn order")
+    # Cache-friendly default order: static rules first, per-turn passive vision last.
+    assert prompt.index("Compound turn order") < prompt.index("You are Explorer")
+    assert prompt.index("You are Explorer") < prompt.index("Memory:")
+    assert prompt.index("Memory:") < prompt.index("Passive Vision:")
     assert "compound turn" in prompt.lower()
     assert '"move"' in prompt
     assert '"action"' in prompt

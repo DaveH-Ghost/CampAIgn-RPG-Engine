@@ -135,27 +135,32 @@ class PromptBlock:
 
 
 def default_prompt_blocks() -> list[PromptBlock]:
-    """Default layout matching ``profiles/default_compound/template.txt``."""
+    """Default layout matching ``profiles/default_compound/template.txt``.
+
+    Ordered for prefix caching: content that is the same for every agent and
+    every turn comes first, then per-agent static text, then memory (which
+    mostly grows by appending), and the per-turn passive vision last.
+    """
     return [
-        PromptBlock(type="slot", name="character"),
-        PromptBlock(type="text", content="\n\nPassive Vision:\n"),
-        PromptBlock(type="slot", name="passive_vision"),
-        PromptBlock(type="text", content="\n\n"),
         PromptBlock(type="slot", name="grid_description"),
         PromptBlock(type="text", content="\n\n"),
         PromptBlock(type="section", name="compound_rules", content=_compound_turn_rules()),
         PromptBlock(type="text", content="\n\n"),
-        PromptBlock(type="slot", name="area_description"),
-        PromptBlock(type="text", content="\n\n"),
         PromptBlock(type="slot", name="move_instructions"),
-        PromptBlock(type="text", content="\n\nMemory:\n"),
-        PromptBlock(type="slot", name="memory"),
         PromptBlock(type="text", content="\n\n"),
         PromptBlock(
             type="section",
             name="output_format",
             content=compound_output_format(),
         ),
+        PromptBlock(type="text", content="\n\n"),
+        PromptBlock(type="slot", name="area_description"),
+        PromptBlock(type="text", content="\n\n"),
+        PromptBlock(type="slot", name="character"),
+        PromptBlock(type="text", content="\n\nMemory:\n"),
+        PromptBlock(type="slot", name="memory"),
+        PromptBlock(type="text", content="\n\nPassive Vision:\n"),
+        PromptBlock(type="slot", name="passive_vision"),
     ]
 
 

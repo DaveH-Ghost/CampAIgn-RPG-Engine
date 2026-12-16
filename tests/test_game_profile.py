@@ -95,7 +95,7 @@ def test_load_profile_by_path():
     profile_dir = root / "profiles" / "default_compound"
     profile = load_profile(profile_dir)
     assert profile.profile_id == "default_compound"
-    assert profile.template.text.strip().startswith("{{character}}")
+    assert profile.template.text.strip().startswith("{{grid_description}}")
 
 
 def test_load_profile_unknown_raises():

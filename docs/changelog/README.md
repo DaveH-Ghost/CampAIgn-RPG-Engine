@@ -8,6 +8,10 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ## Unreleased (2.0 dev)
 
+### Changed
+
+- Default prompt layout reordered for prefix caching (static content first, per-turn content last): grid description, compound rules, move instructions, JSON output format, area description, character, memory, passive vision. Previously: character, passive vision, grid description, rules, area description, move instructions, memory, output format. Wording is unchanged. The same order is used in `profiles/default_compound/template.txt`. Sessions with a saved custom block order keep that order exactly; Studio's prompt editor lists blocks in whatever order the session has, so it shows the new default and can still reorder every block. Still a single user message (no system message). Spatial mode default (full coordinates) unchanged.
+
 ### Added
 
 - New `local` LLM provider for OpenAI-compatible servers running on your own machine (Ollama, LM Studio, llama.cpp, vLLM, ...). Select it with `LLM_PROVIDER=local` (`LLM_PROVIDER=ollama` is accepted as an alias).

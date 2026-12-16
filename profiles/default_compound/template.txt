@@ -1,17 +1,17 @@
-{{character}}
-
-Passive Vision:
-{{passive_vision}}
-
 {{grid_description}}
 
 {{compound_rules}}
 
+{{move_instructions}}
+
+{{output_format}}
+
 {{area_description}}
 
-{{move_instructions}}
+{{character}}
 
 Memory:
 {{memory}}
 
-{{output_format}}
+Passive Vision:
+{{passive_vision}}
