@@ -109,3 +109,76 @@ def test_local_structured_turn_uses_local_model(local_env):
     assert result.parsed.action == "none"
     assert calls[0]["model"] == "qwen2.5:7b"
     assert calls[0]["response_format"] == {"type": "json_object"}
+
+
+# --- opt-in forced JSON (LOCAL_LLM_FORCE_JSON) --------------------------------
+
+
+def _fake_turn_client(calls):
+    class FakeMessage:
+        content = (
+            '{"reasoning": "ok", "move": null, "look": null, "say": null,'
+            ' "action": "none", "target": null, "verb": null}'
+        )
+
+    class FakeChoice:
+        message = FakeMessage()
+
+    class FakeResponse:
+        choices = [FakeChoice()]
+        usage = None
+
+    class FakeCompletions:
+        @staticmethod
+        def create(**kwargs):
+            calls.append(kwargs)
+            return FakeResponse()
+
+    return type("FakeClient", (), {"chat": type("Chat", (), {"completions": FakeCompletions()})()})()
+
+
+@pytest.fixture
+def turn_calls(local_env):
+    calls: list[dict] = []
+    local_env.delenv("LOCAL_LLM_FORCE_JSON", raising=False)
+    local_env.setenv("LLM_MAX_INPUT_TOKENS", "1000000")
+    local_env.setenv("LOCAL_LLM_MODEL", "qwen2.5:7b")
+    local_env.setattr(llm_client, "get_llm_client", lambda: _fake_turn_client(calls))
+    return calls
+
+
+@pytest.mark.parametrize("value", ["1", "true", "on", "yes", "json_schema", "SCHEMA"])
+def test_local_force_json_schema_sends_turn_schema(turn_calls, local_env, value):
+    local_env.setenv("LOCAL_LLM_FORCE_JSON", value)
+    result = get_structured_turn("prompt", AgentCompoundTurn)
+    assert result.parsed.action == "none"
+    fmt = turn_calls[0]["response_format"]
+    assert fmt["type"] == "json_schema"
+    schema = fmt["json_schema"]["schema"]
+    assert fmt["json_schema"]["name"] == "AgentCompoundTurn"
+    assert schema["properties"]["action"]["enum"] == ["interact", "emote", "verb", "none"]
+    assert set(schema["required"]) == {"reasoning", "action"}
+    assert {"move", "look", "say", "target", "verb"} <= set(schema["properties"])
+
+
+@pytest.mark.parametrize("value", ["json", "json_object"])
+def test_local_force_json_object_keeps_json_mode(turn_calls, local_env, value):
+    local_env.setenv("LOCAL_LLM_FORCE_JSON", value)
+    get_structured_turn("prompt", AgentCompoundTurn)
+    assert turn_calls[0]["response_format"] == {"type": "json_object"}
+
+
+@pytest.mark.parametrize("value", ["", "0", "false", "off", "nonsense"])
+def test_local_force_json_off_by_default(turn_calls, local_env, value):
+    if value:
+        local_env.setenv("LOCAL_LLM_FORCE_JSON", value)
+    get_structured_turn("prompt", AgentCompoundTurn)
+    assert turn_calls[0]["response_format"] == {"type": "json_object"}
+
+
+@pytest.mark.parametrize("provider", ["openrouter", "featherless"])
+def test_force_json_ignored_for_other_providers(turn_calls, local_env, provider):
+    local_env.setenv("LLM_PROVIDER", provider)
+    local_env.setenv("LOCAL_LLM_FORCE_JSON", "json_schema")
+    get_structured_turn("prompt", AgentCompoundTurn)
+    assert turn_calls[0]["response_format"] == {"type": "json_object"}

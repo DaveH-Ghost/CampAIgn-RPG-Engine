@@ -41,6 +41,14 @@ DEFAULT_LOCAL_LLM_BASE_URL = "http://localhost:11434/v1"
 # Ollama ignores the key, but the OpenAI SDK requires a non-empty api_key.
 DEFAULT_LOCAL_LLM_API_KEY = "local"
 
+# Opt-in schema-constrained JSON output for the local provider (``local`` only).
+# LOCAL_LLM_FORCE_JSON = json_schema | schema | 1 | true | on | yes  -> JSON schema
+# LOCAL_LLM_FORCE_JSON = json | json_object                          -> plain JSON mode
+# unset / 0 / false / off                                            -> unchanged default
+LOCAL_LLM_FORCE_JSON_ENV = "LOCAL_LLM_FORCE_JSON"
+_FORCE_JSON_SCHEMA_VALUES = frozenset({"1", "true", "on", "yes", "json_schema", "schema"})
+_FORCE_JSON_OBJECT_VALUES = frozenset({"json", "json_object"})
+
 # Back-compat alias used by older call sites / docs.
 DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL)
 
@@ -310,6 +318,44 @@ def get_llm_client() -> OpenAI:
     )
 
 
+def local_force_json_mode() -> str | None:
+    """
+    Return the opt-in forced-JSON mode for the local provider.
+
+    ``json_schema``, ``json_object``, or ``none`` (off). Only meaningful when
+    ``get_llm_provider() == "local"``; other providers ignore the setting.
+    """
+    value = os.getenv(LOCAL_LLM_FORCE_JSON_ENV, "").strip().lower()
+    if value in _FORCE_JSON_SCHEMA_VALUES:
+        return "json_schema"
+    if value in _FORCE_JSON_OBJECT_VALUES:
+        return "json_object"
+    return None
+
+
+def build_response_format(schema: type[BaseModel]) -> dict:
+    """
+    Response format for structured turns.
+
+    Default: ``json_object`` (unchanged). For the local provider with
+    ``local_force_json_mode() == "json_schema"``, send the Pydantic model's JSON
+    schema so servers that support it (Ollama's OpenAI-compatible endpoint,
+    llama.cpp, vLLM) constrain decoding to the turn shape.
+    """
+    if get_llm_provider() != PROVIDER_LOCAL:
+        return {"type": "json_object"}
+    mode = local_force_json_mode()
+    if mode != "json_schema":
+        return {"type": "json_object"}
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": schema.__name__,
+            "schema": schema.model_json_schema(),
+        },
+    }
+
+
 def _assert_prompt_within_budget(prompt: str) -> None:
     over, estimate, limit = prompt_exceeds_max_input(prompt)
     if over:
@@ -371,7 +417,7 @@ def get_structured_turn(
             model=model,
             messages=[{"role": "user", "content": prompt}],
             temperature=temperature,
-            response_format={"type": "json_object"},
+            response_format=build_response_format(schema),
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)

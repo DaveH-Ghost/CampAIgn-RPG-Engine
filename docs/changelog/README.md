@@ -15,6 +15,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 - `LOCAL_LLM_API_KEY` is optional (default `local`; Ollama ignores it, the OpenAI SDK just needs a non-empty key).
 - `LOCAL_LLM_MODEL` is required for the local provider (no default, since local model names vary); a clear error is raised if it is missing.
 - Tests for the local provider with a mocked client (no network).
+- Opt-in schema-constrained JSON output for the `local` provider: set `LOCAL_LLM_FORCE_JSON=json_schema` (also `1`, `true`, `on`, `yes`, `schema`) to send the turn schema (`AgentCompoundTurn`, with the `action` enum) as `response_format: {type: json_schema}`; `LOCAL_LLM_FORCE_JSON=json` keeps plain JSON mode. Off by default, and ignored by OpenRouter and Featherless, so existing behavior is unchanged.
 - New `affinity_2` memory module (display name "Affinity 2.0"), a subclass of `affinity`; the original `affinity` module is unchanged:
   - Relationship lines only for agents with a non-zero score or a relationship summary (present or mentioned); no "don't really have much of an opinion" filler for strangers. Score-0 agents with a summary render as "Neutral toward NAME (0): ...".
   - Verbatim detail buffer capped by `memory-budget` (default 3000 chars, 200–8000), newest blocks first with older turns step-trimmed; reuses the salient_turns block helpers.
