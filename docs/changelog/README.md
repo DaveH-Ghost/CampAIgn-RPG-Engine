@@ -27,6 +27,11 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
   - Create-agent flags: `memory affinity_2 [memory-budget N] [memory-summary-interval N] [memory-summary-max N] [memory-summary-tail N]`.
 - `build_affinity_update_prompt` / `generate_affinity_updates` accept `merge_summaries` (default `False`, unchanged prompt).
 - Affinity 2.0 (`affinity_2`) relationship summaries are now written in second person addressing the owner ("You ate a plain cookie while the Explorer watched") instead of third person ("Grixa ate..."); when merging, the update prompt also asks the model to rewrite any prior third-person facts into second person. `build_affinity_update_prompt` / `generate_affinity_updates` take `second_person=False` by default, so the original `affinity` prompt is unchanged.
+- Affinity 2.0 (`affinity_2`) fixes:
+  - Call B candidates are now every agent who acted in the window (structured witness `actor_id`), every agent the owner targeted (structured step `target`), and every known agent named in the window; the model decides who actually interacted. Silent co-present agents are still excluded.
+  - The rolling summary prompt (Call A) is fact-focused: lasting facts only, no grid coordinates or moment-to-moment positions, formatted as a "Key facts:" bullet list plus a "Recently:" paragraph, aiming for about 800-1200 characters. The max cap stays configurable (`memory-summary-max`). Opt-in `fact_focused` flag; the default summary prompt is unchanged.
+  - Affinity scoring is stakes-aware and less forgiving: the update prompt weighs the owner's personality and stakes (wins, losses, goals, rivalry), and deltas may be -2..+2 for big events (still clamped to -10..10; +/-2 at +/-9 becomes +/-1). Opt-in `stakes_aware` flag; the default prompt and parser are unchanged.
+- Emotes: `at <target>` is no longer appended when the emote text already names the target (case-insensitive whole-word check), fixing lines like "pointed accusingly at the Explorer at Explorer".
 
 ### Changed
 
