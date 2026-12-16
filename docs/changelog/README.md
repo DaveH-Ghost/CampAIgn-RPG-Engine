@@ -6,6 +6,18 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ---
 
+## Unreleased (2.0 dev)
+
+### Added
+
+- New `local` LLM provider for OpenAI-compatible servers running on your own machine (Ollama, LM Studio, llama.cpp, vLLM, ...). Select it with `LLM_PROVIDER=local` (`LLM_PROVIDER=ollama` is accepted as an alias).
+- `LOCAL_LLM_BASE_URL` sets the server base URL (default `http://localhost:11434/v1`, Ollama's default).
+- `LOCAL_LLM_API_KEY` is optional (default `local`; Ollama ignores it, the OpenAI SDK just needs a non-empty key).
+- `LOCAL_LLM_MODEL` is required for the local provider (no default, since local model names vary); a clear error is raised if it is missing.
+- Tests for the local provider with a mocked client (no network).
+
+---
+
 ## Recent releases
 
 | Version | Summary |

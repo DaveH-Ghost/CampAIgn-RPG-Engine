@@ -1,7 +1,7 @@
 """
 client.py
 
-LLM client for OpenAI-compatible providers (OpenRouter, Featherless).
+LLM client for OpenAI-compatible providers (OpenRouter, Featherless, local).
 """
 
 from __future__ import annotations
@@ -26,12 +26,20 @@ _load_environment()
 
 PROVIDER_OPENROUTER = "openrouter"
 PROVIDER_FEATHERLESS = "featherless"
+PROVIDER_LOCAL = "local"
+# Accepted alias for the local provider (LLM_PROVIDER=ollama behaves like local).
+PROVIDER_OLLAMA_ALIAS = "ollama"
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 FEATHERLESS_BASE_URL = "https://api.featherless.ai/v1"
 
 DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4-flash"
 DEFAULT_FEATHERLESS_MODEL = "deepseek-ai/DeepSeek-V4-Flash"
+
+# Local OpenAI-compatible servers (Ollama, LM Studio, llama.cpp, vLLM, ...).
+DEFAULT_LOCAL_LLM_BASE_URL = "http://localhost:11434/v1"
+# Ollama ignores the key, but the OpenAI SDK requires a non-empty api_key.
+DEFAULT_LOCAL_LLM_API_KEY = "local"
 
 # Back-compat alias used by older call sites / docs.
 DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL)
@@ -194,9 +202,15 @@ def _reraise_classified_api_error(exc: BaseException) -> None:
 
 
 def get_llm_provider() -> str:
-    """Return active provider id (``openrouter`` or ``featherless``)."""
+    """Return active provider id (``openrouter``, ``featherless`` or ``local``).
+
+    ``ollama`` is accepted as an alias for ``local``. Unknown values fall back
+    to ``openrouter``.
+    """
     raw = (os.environ.get("LLM_PROVIDER") or PROVIDER_OPENROUTER).strip().lower()
-    if raw in (PROVIDER_OPENROUTER, PROVIDER_FEATHERLESS):
+    if raw == PROVIDER_OLLAMA_ALIAS:
+        return PROVIDER_LOCAL
+    if raw in (PROVIDER_OPENROUTER, PROVIDER_FEATHERLESS, PROVIDER_LOCAL):
         return raw
     return PROVIDER_OPENROUTER
 
@@ -225,7 +239,22 @@ def resolve_llm_model(explicit: str | None = None) -> str:
     provider = get_llm_provider()
     if provider == PROVIDER_FEATHERLESS:
         return os.getenv("FEATHERLESS_MODEL", "").strip() or DEFAULT_FEATHERLESS_MODEL
+    if provider == PROVIDER_LOCAL:
+        model = os.getenv("LOCAL_LLM_MODEL", "").strip()
+        if not model:
+            raise RuntimeError(
+                "LOCAL_LLM_MODEL not set (LLM_PROVIDER=local).\n\n"
+                "Set it to a model your local server has, e.g. an Ollama tag "
+                "from ``ollama list`` such as LOCAL_LLM_MODEL=qwen2.5:7b. "
+                "You can also set it in Studio Settings (gear) for this process only."
+            )
+        return model
     return os.getenv("OPENROUTER_MODEL", "").strip() or DEFAULT_OPENROUTER_MODEL
+
+
+def get_local_llm_base_url() -> str:
+    """Base URL for the local OpenAI-compatible server (``LOCAL_LLM_BASE_URL``)."""
+    return os.getenv("LOCAL_LLM_BASE_URL", "").strip() or DEFAULT_LOCAL_LLM_BASE_URL
 
 
 def _provider_missing_key_message(provider: str, key_env: str, docs_url: str) -> str:
@@ -244,6 +273,13 @@ def _provider_missing_key_message(provider: str, key_env: str, docs_url: str) ->
 def get_llm_client() -> OpenAI:
     """Return an OpenAI client for the configured provider."""
     provider = get_llm_provider()
+    if provider == PROVIDER_LOCAL:
+        api_key = (os.getenv("LOCAL_LLM_API_KEY") or "").strip() or DEFAULT_LOCAL_LLM_API_KEY
+        return OpenAI(
+            base_url=get_local_llm_base_url(),
+            api_key=api_key,
+        )
+
     if provider == PROVIDER_FEATHERLESS:
         api_key = (os.getenv("FEATHERLESS_API_KEY") or "").strip()
         if not api_key:

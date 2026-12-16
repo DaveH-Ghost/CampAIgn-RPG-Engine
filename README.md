@@ -39,7 +39,7 @@ On Windows, if Smart App Control blocks `uv run campaign-rpg-studio`, use `uv ru
 
 ## Environment
 
-Copy [`.env.example`](.env.example) to `.env` and set `OPENROUTER_API_KEY` for LLM turns. Optional `OPENROUTER_MODEL` (default `deepseek/deepseek-v4-flash`). Engine tests mock the LLM — no key required for `uv run pytest`.
+Copy [`.env.example`](.env.example) to `.env` and set `OPENROUTER_API_KEY` for LLM turns. Optional `OPENROUTER_MODEL` (default `deepseek/deepseek-v4-flash`). Set `LLM_PROVIDER=featherless` to use Featherless, or `LLM_PROVIDER=local` (`ollama` also works) to use a local OpenAI-compatible server such as Ollama: `LOCAL_LLM_BASE_URL` (default `http://localhost:11434/v1`), optional `LOCAL_LLM_API_KEY`, and required `LOCAL_LLM_MODEL`. Engine tests mock the LLM — no key required for `uv run pytest`.
 
 CampAIgn-RPG-Studio **Settings** (gear icon) can set API key and model **in memory for the current server process only** — nothing is written to disk.
 
