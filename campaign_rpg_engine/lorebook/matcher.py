@@ -96,6 +96,40 @@ def match_lorebook_entries(
     return matched
 
 
+def split_lorebook_entries(
+    book: Lorebook,
+    corpus: str,
+    *,
+    char_budget: int = DEFAULT_LOREBOOK_CHAR_BUDGET,
+) -> tuple[list[LoreEntry], list[LoreEntry]]:
+    """Return ``(constant, triggered)`` entries for *book*.
+
+    Constant entries are taken first (in book order) so they never depend on
+    *corpus*, which keeps them stable for the cached system message.
+    Keyword-triggered entries then fill what is left of *char_budget*.
+    """
+    constant: list[LoreEntry] = []
+    triggered: list[LoreEntry] = []
+    used = 0
+    entries = book.sorted_entries()
+    for want_constant in (True, False):
+        for entry in entries:
+            if bool(entry.constant) != want_constant:
+                continue
+            if not _entry_matches(entry, corpus):
+                continue
+            content = entry.content.strip()
+            if not content:
+                continue
+            extra = len(content) + (2 if (constant or triggered) else 0)
+            if not entry.ignore_budget and used + extra > char_budget:
+                break
+            if not entry.ignore_budget:
+                used += extra
+            (constant if want_constant else triggered).append(entry)
+    return constant, triggered
+
+
 def render_lorebook(
     book: Lorebook,
     corpus: str,

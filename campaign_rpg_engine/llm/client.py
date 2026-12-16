@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
+from campaign_rpg_engine.llm.prompt_messages import PromptMessages
 from campaign_rpg_engine.llm.token_estimate import prompt_exceeds_max_input
 from campaign_rpg_engine.llm.types import LLMResponse
 
@@ -524,6 +525,50 @@ def clear_turn_schemas() -> None:
         _turn_schema_cache.clear()
 
 
+# [system, user] splits built alongside a prompt (Session.build_prompt), keyed
+# the same way as the turn schemas, so ``get_compound_turn(prompt)`` sends two
+# chat messages without signature changes for existing callers.
+_prompt_messages_cache: OrderedDict[str, PromptMessages] = OrderedDict()
+
+
+def remember_prompt_messages(prompt: str, messages: PromptMessages | None) -> None:
+    """Associate a system/user split with *prompt* (None clears it)."""
+    key = _prompt_key(prompt)
+    with _turn_schema_lock:
+        _prompt_messages_cache.pop(key, None)
+        if messages is None:
+            return
+        _prompt_messages_cache[key] = messages
+        while len(_prompt_messages_cache) > _TURN_SCHEMA_CACHE_MAX:
+            _prompt_messages_cache.popitem(last=False)
+
+
+def lookup_prompt_messages(prompt: str) -> PromptMessages | None:
+    """Return the system/user split remembered for *prompt*, if any."""
+    with _turn_schema_lock:
+        return _prompt_messages_cache.get(_prompt_key(prompt))
+
+
+def clear_prompt_messages() -> None:
+    with _turn_schema_lock:
+        _prompt_messages_cache.clear()
+
+
+def build_chat_messages(prompt: str | PromptMessages) -> list[dict[str, str]]:
+    """Chat ``messages`` for *prompt*, the same for every provider.
+
+    A :class:`PromptMessages` (or a prompt string built by
+    ``Session.build_prompt``) becomes ``[system, user]``; any other string is
+    sent as a single user message.
+    """
+    if isinstance(prompt, PromptMessages):
+        return prompt.to_chat_messages()
+    remembered = lookup_prompt_messages(prompt)
+    if remembered is not None:
+        return remembered.to_chat_messages()
+    return [{"role": "user", "content": prompt}]
+
+
 def _static_json_schema_format(schema: type[BaseModel]) -> dict:
     return {
         "type": "json_schema",
@@ -587,6 +632,11 @@ def _assert_prompt_within_budget(prompt: str) -> None:
     over, estimate, limit = prompt_exceeds_max_input(prompt)
     if over:
         raise PromptTooLargeError(estimate, limit)
+
+
+def _assert_messages_within_budget(messages: list[dict[str, str]]) -> None:
+    """Budget check over every message (system + user both count)."""
+    _assert_prompt_within_budget("\n\n".join(m.get("content") or "" for m in messages))
 
 
 def _strip_json_wrapper(content: str) -> str:
@@ -665,7 +715,7 @@ def _parse_structured_json(
 
 
 def get_structured_turn(
-    prompt: str,
+    prompt: str | PromptMessages,
     schema: type[T],
     model: str | None = None,
     temperature: float = 0.7,
@@ -676,8 +726,12 @@ def get_structured_turn(
     *response_schema* is an optional JSON Schema dict to send instead of the
     model's static schema (local provider json_schema mode only); the reply is
     still parsed and validated with *schema*.
+
+    *prompt* is sent as ``[system, user]`` when it is a :class:`PromptMessages`
+    or a string built by ``Session.build_prompt`` (see :func:`build_chat_messages`).
     """
-    _assert_prompt_within_budget(prompt)
+    messages = build_chat_messages(prompt)
+    _assert_messages_within_budget(messages)
     client = get_llm_client()
     model = resolve_llm_model(model)
     response_format = build_response_format(schema, response_schema)
@@ -685,7 +739,7 @@ def get_structured_turn(
     try:
         response = client.chat.completions.create(
             model=model,
-            messages=[{"role": "user", "content": prompt}],
+            messages=messages,
             temperature=temperature,
             response_format=response_format,
         )
@@ -722,14 +776,15 @@ def get_text_completion(
     temperature: float = 0.7,
 ) -> LLMResponse:
     """Send prompt to LLM; entire message content is the response text."""
-    _assert_prompt_within_budget(prompt)
+    messages = build_chat_messages(prompt)
+    _assert_messages_within_budget(messages)
     client = get_llm_client()
     model = resolve_llm_model(model)
 
     try:
         response = client.chat.completions.create(
             model=model,
-            messages=[{"role": "user", "content": prompt}],
+            messages=messages,
             temperature=temperature,
         )
     except Exception as exc:
@@ -756,7 +811,7 @@ def get_text_completion(
 
 
 def get_compound_turn(
-    prompt: str,
+    prompt: str | PromptMessages,
     *,
     response_schema: dict | None = None,
     **kwargs,
@@ -771,7 +826,8 @@ def get_compound_turn(
     from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 
     if response_schema is None and dynamic_turn_schema_enabled():
-        response_schema = lookup_turn_schema(prompt)
+        key = prompt.combined() if isinstance(prompt, PromptMessages) else prompt
+        response_schema = lookup_turn_schema(key)
     return get_structured_turn(
         prompt, AgentCompoundTurn, response_schema=response_schema, **kwargs
     )

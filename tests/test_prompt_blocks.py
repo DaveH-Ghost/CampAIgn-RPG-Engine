@@ -2,7 +2,10 @@
 
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.game_profile import default_compound_profile
-from campaign_rpg_engine.llm.prompt_context import build_prompt_context
+from campaign_rpg_engine.llm.prompt_context import (
+    apply_turn_verb_availability,
+    build_prompt_context,
+)
 from campaign_rpg_engine.prompt_blocks import (
     PromptBlock,
     default_prompt_blocks,
@@ -19,7 +22,9 @@ def test_default_blocks_match_template_render():
     agent = session.get_active_agent()
     ctx = build_prompt_context(agent, session.get_area_for_agent(agent))
 
-    from_template = profile.template.render_context(ctx)
+    # Same sections and order as the legacy template; the "verb" action is
+    # hidden because no turn verbs are registered in tests.
+    from_template = apply_turn_verb_availability(profile.template.render_context(ctx))
     from_blocks = render_prompt_blocks(default_prompt_blocks(), ctx)
     assert from_blocks == from_template
 
@@ -34,17 +39,21 @@ def test_session_build_prompt_uses_blocks():
     ctx = build_prompt_context(agent, session.get_area_for_agent(agent))
 
     assert session.build_prompt() == render_prompt_blocks(default_prompt_blocks(), ctx)
-    assert session.build_prompt() == profile.template.render_context(ctx)
+    assert session.build_prompt() == apply_turn_verb_availability(
+        profile.template.render_context(ctx)
+    )
 
 
-def test_reorder_blocks_changes_prompt():
+def test_custom_text_and_order_are_ignored():
     session = Session.from_default()
-    blocks = list(default_prompt_blocks())
+    blocks = list(reversed(default_prompt_blocks()))
     blocks.insert(0, PromptBlock(type="text", content="PROMPT START\n"))
-    session.set_prompt_blocks(blocks)
+    assert session.set_prompt_blocks(blocks) is None
     prompt = session.build_prompt()
-    assert prompt.startswith("PROMPT START")
+    assert "PROMPT START" not in prompt
+    assert prompt.startswith("You exist in")
     assert "You are Explorer." in prompt
+    assert session.prompt_blocks_use_default()
 
 
 def test_section_override_changes_rules():
@@ -88,7 +97,7 @@ def test_prompt_blocks_from_dicts_round_trip():
 def test_reset_prompt_blocks():
     session = Session.from_default()
     blocks = default_prompt_blocks()
-    blocks[0] = PromptBlock(type="text", content="TOP\n")
+    blocks[1] = PromptBlock(type="section", name="compound_rules", content="EDITED RULES")
     session.set_prompt_blocks(blocks)
     assert not session.prompt_blocks_use_default()
     session.reset_prompt_blocks()
@@ -275,18 +284,16 @@ def test_passive_vision_slot_options():
     assert "Ceramic Ball (obj_ball_01), (2, 2)" in rendered
 
 
-def test_prompt_block_catalog_lists_all_types():
+def test_prompt_block_catalog_lists_fixed_layout():
     catalog = prompt_block_catalog()
     types = {entry["type"] for entry in catalog["block_types"]}
-    assert types == {"slot", "plugin_slot", "text", "section"}
-    slot_entry = next(item for item in catalog["block_types"] if item["type"] == "slot")
-    slot_names = {opt["name"] for opt in slot_entry["options"]}
-    assert "passive_vision" in slot_names
-    assert "rules" not in slot_names
-    section_entry = next(item for item in catalog["block_types"] if item["type"] == "section")
-    section_names = {opt["name"] for opt in section_entry["options"]}
+    # Fixed 2.0 layout: only plugin slots can be added.
+    assert types == {"plugin_slot"}
+    assert catalog["fixed_layout"]["system"][-1] == "character"
+    assert catalog["fixed_layout"]["user"] == ["lorebook_triggered", "memory", "passive_vision"]
+    section_names = {opt["name"] for opt in catalog["section_defaults"]}
     assert section_names == {"compound_rules", "output_format"}
-    compound = next(opt for opt in section_entry["options"] if opt["name"] == "compound_rules")
+    compound = next(opt for opt in catalog["section_defaults"] if opt["name"] == "compound_rules")
     assert compound["default_content"]
 
 
@@ -296,9 +303,8 @@ def test_lorebook_prompt_slot_requires_id():
     assert "lorebook_id" in (err or "")
 
 
-def test_lorebook_prompt_slot_renders_with_session_book():
+def test_lorebook_constant_entry_renders_in_system_message():
     from campaign_rpg_engine.lorebook import load_lorebook_from_dict
-    from campaign_rpg_engine.prompt_blocks import validate_prompt_blocks
 
     session = Session.from_default()
     book = load_lorebook_from_dict(
@@ -317,31 +323,13 @@ def test_lorebook_prompt_slot_renders_with_session_book():
         book_id="world",
     )
     session.update_lorebook(book)
-    blocks = [
-        PromptBlock(
-            type="slot",
-            name="lorebook",
-            options={"lorebook_id": "world"},
-        )
-    ]
-    assert validate_prompt_blocks(blocks) is None
-    agent = session.get_active_agent()
-    area = session.get_area_for_agent(agent)
-    ctx = build_prompt_context(agent, area)
-    text = render_prompt_blocks(
-        blocks,
-        ctx,
-        agent=agent,
-        area=area,
-        lorebooks=session._lorebooks,
-    )
-    assert "World info:" in text
-    assert "Shared world fact." in text
+    messages = session.build_prompt_messages()
+    assert "World info:\nShared world fact." in messages.system
+    assert "Shared world fact." not in messages.user
 
 
-def test_prompt_block_catalog_includes_lorebook_slot():
+def test_prompt_block_catalog_includes_lorebook_blocks():
     catalog = prompt_block_catalog()
-    slot_type = next(item for item in catalog["block_types"] if item["type"] == "slot")
-    names = {opt["name"] for opt in slot_type["options"]}
-    assert "lorebook" in names
+    assert "lorebook_constant" in catalog["fixed_layout"]["system"]
+    assert "lorebook_triggered" in catalog["fixed_layout"]["user"]
     assert catalog.get("lorebook_slot") is not None

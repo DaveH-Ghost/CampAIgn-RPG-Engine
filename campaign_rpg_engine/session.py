@@ -489,11 +489,31 @@ class Session:
     # ------------------------------------------------------------------
 
     def build_prompt(self, name_or_id: str | None = None) -> str:
-        """Build the compound-turn LLM prompt for an agent (default: active)."""
+        """Build the compound-turn LLM prompt for an agent (default: active).
+
+        Returns system + user text as one string (logs, token estimates) and
+        remembers the [system, user] split plus the locked schema for it, so
+        ``get_compound_turn(prompt)`` sends two chat messages.
+        """
+        from campaign_rpg_engine.llm.client import remember_prompt_messages
+
         agent = self._resolve_agent_or_active(name_or_id)
         area = self.get_area_for_agent(agent)
+        messages = self._build_prompt_messages(agent, area)
+        prompt = messages.combined()
+        remember_prompt_messages(prompt, messages)
+        self._remember_turn_schema(prompt, agent, area)
+        return prompt
+
+    def build_prompt_messages(self, name_or_id: str | None = None):
+        """Return the [system, user] :class:`PromptMessages` for an agent's turn."""
+        agent = self._resolve_agent_or_active(name_or_id)
+        area = self.get_area_for_agent(agent)
+        return self._build_prompt_messages(agent, area)
+
+    def _build_prompt_messages(self, agent: Agent, area: Area):
         ctx = build_prompt_context(agent, area)
-        prompt = self.profile.build_prompt(
+        return self.profile.build_prompt_messages(
             ctx,
             include_examples=self.include_examples,
             blocks=self.get_prompt_blocks(),
@@ -508,8 +528,6 @@ class Session:
             lorebook_scan_config=self.lorebook_scan_config,
             passive_vision=ctx.passive_vision,
         )
-        self._remember_turn_schema(prompt, agent, area)
-        return prompt
 
     def _remember_turn_schema(self, prompt: str, agent: Agent, area: Area) -> None:
         """Stash the per-turn locked-verb schema for ``get_compound_turn(prompt)``."""
@@ -590,13 +608,30 @@ class Session:
         return default_prompt_blocks()
 
     def set_prompt_blocks(self, blocks: list) -> str | None:
-        """Replace the session prompt layout. Returns an error message or None."""
-        from campaign_rpg_engine.prompt_blocks import validate_prompt_blocks
+        """Replace the session prompt layout. Returns an error message or None.
+
+        The layout is mapped onto the fixed 2.0 system/user order: edited
+        section text, slot options and plugin slots are kept, a custom block
+        order (or old text / per-book lorebook blocks) is ignored with a
+        one-line log note.
+        """
+        import logging
+
+        from campaign_rpg_engine.prompt_blocks import (
+            canonicalize_prompt_blocks,
+            default_prompt_blocks,
+            validate_prompt_blocks,
+        )
 
         err = validate_prompt_blocks(blocks)
         if err:
             return err
-        self._prompt_blocks = list(blocks)
+        fixed, notes = canonicalize_prompt_blocks(list(blocks))
+        if notes:
+            logging.getLogger(__name__).warning(
+                "Prompt layout: %s; using the fixed system/user order.", "; ".join(notes)
+            )
+        self._prompt_blocks = None if fixed == default_prompt_blocks() else fixed
         return None
 
     def reset_prompt_blocks(self) -> None:

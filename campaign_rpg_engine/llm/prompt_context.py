@@ -3,7 +3,11 @@ prompt_context.py
 
 Engine-produced text blocks for prompt assembly.
 
-V0.3.0+: applications own prompt *format* (template strings, ordering, rules).
+V0.3.0+: applications own prompt *format* (template strings, rules).
+2.0: Session prompts use a fixed block order split into a system message
+(static rules, room, character) and a user message (triggered lore, memory,
+vision); see :mod:`campaign_rpg_engine.prompt_blocks`. Block *text* stays
+editable; block *order* is not configurable.
 The engine supplies factual strings — passive vision, memory, area text, etc. —
 via ``build_prompt_context``. The default compound prompt in ``prompt.py`` is
 one reference assembly; game projects can ignore it and compose their own.
@@ -11,6 +15,7 @@ one reference assembly; game projects can ignore it and compose their own.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from campaign_rpg_engine.agent import Agent
@@ -194,9 +199,9 @@ def _character_block(agent: Agent) -> str:
 
 
 def _turn_verbs_rules_line() -> str:
-    from campaign_rpg_engine.turn_verbs.registry import list_registered_turn_verbs
+    from campaign_rpg_engine.llm.turn_schema import available_turn_verbs
 
-    verbs = list_registered_turn_verbs()
+    verbs = available_turn_verbs()
     if not verbs:
         return '- verb: action "verb" + verb (special/inventory id) + optional target.'
     listed = ", ".join(verbs)
@@ -243,6 +248,31 @@ Rules:
 - action "none": skip interact/emote/special after optional move/look/speak.
 
 Reply with a single valid JSON object only."""
+
+
+_VERB_RULE_LINE_RE = re.compile(r'^- verb: action "verb".*(?:\n|$)', re.MULTILINE)
+
+
+def apply_turn_verb_availability(text: str, turn_verbs: list[str] | None = None) -> str:
+    """Hide the ``verb`` action from rules / JSON-format text when no turn verbs exist.
+
+    Uses :func:`campaign_rpg_engine.llm.turn_schema.available_turn_verbs` (the
+    same source the locked schema uses to decide whether a ``verb`` variant
+    exists), so the prompt and the schema always agree. Works on edited
+    section text too: it only drops the ``- verb:`` rule line and the ``"verb"``
+    / ``special/inventory id`` options when they are present.
+    """
+    if turn_verbs is None:
+        from campaign_rpg_engine.llm.turn_schema import available_turn_verbs
+
+        turn_verbs = available_turn_verbs()
+    if turn_verbs or not text:
+        return text
+    text = _VERB_RULE_LINE_RE.sub("", text)
+    text = text.replace(' | "verb" | "none"', ' | "none"')
+    text = text.replace(" | special/inventory id | null", " | null")
+    text = text.replace("skip interact/emote/special after", "skip interact/emote after")
+    return text
 
 
 def look_and_interact_block(

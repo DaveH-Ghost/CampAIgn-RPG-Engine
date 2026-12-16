@@ -25,7 +25,8 @@ def test_passive_vision_includes_look_rule():
     agent = area.get_agent()
     vision = build_passive_vision(agent, area)
     assert PASSIVE_VISION_LOOK_RULE in vision
-    assert PASSIVE_VISION_FAR_RULE in vision
+    # [far] is explained once, in the static compound rules (2.0).
+    assert PASSIVE_VISION_FAR_RULE not in vision
 
 
 def test_passive_vision_lists_interactions_under_object():

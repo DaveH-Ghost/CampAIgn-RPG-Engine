@@ -110,15 +110,19 @@ def test_look_knowledge_round_trip():
 def test_custom_prompt_blocks_round_trip():
     session = Session.from_default()
     blocks = [
-        PromptBlock(type="slot", name="character"),
-        PromptBlock(type="text", content="\n\nCustom tail.\n"),
+        PromptBlock(type="slot", name="character", options={"include_description": False}),
+        PromptBlock(type="section", name="output_format", content="CUSTOM FORMAT"),
     ]
     session.set_prompt_blocks(blocks)
     restored = Session.from_snapshot(build_save_snapshot(session))
     assert not restored.prompt_blocks_use_default()
     restored_blocks = restored.get_prompt_blocks()
-    assert len(restored_blocks) == 2
-    assert restored_blocks[1].content == "\n\nCustom tail.\n"
+    # Stored as the full fixed layout; edits survive the round trip.
+    assert [b.name for b in restored_blocks] == [b.name for b in session.get_prompt_blocks()]
+    by_name = {b.name: b for b in restored_blocks}
+    assert by_name["output_format"].content == "CUSTOM FORMAT"
+    assert by_name["character"].options == {"include_description": False}
+    assert restored.build_prompt() == session.build_prompt()
 
 
 def test_vision_units_round_trip():

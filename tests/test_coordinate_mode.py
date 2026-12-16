@@ -3,6 +3,7 @@
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.coordinate_mode import COORDINATE_MODE_RELATIVE
 from campaign_rpg_engine.llm.prompt_context import (
+    apply_turn_verb_availability,
     compound_output_format,
     compound_output_format_relative,
     compound_turn_rules_relative,
@@ -72,8 +73,9 @@ def test_relative_mode_uses_entity_id_output_example():
         units_per_tile=session.vision_units_per_tile,
         coordinate_mode=session.coordinate_mode,
     )
-    assert compound_output_format_relative() in rendered
-    assert compound_turn_rules_relative() in rendered
+    # No turn verbs registered in tests, so the "verb" action is hidden.
+    assert apply_turn_verb_availability(compound_output_format_relative()) in rendered
+    assert apply_turn_verb_availability(compound_turn_rules_relative()) in rendered
     assert compound_output_format() not in rendered
 
 

@@ -1,12 +1,25 @@
 """
-Prompt block model and renderer (V0.4.1b).
+Prompt block model and renderer (V0.4.1b; fixed system/user layout in 2.0).
 
-Sessions assemble LLM prompts from an ordered list of ``slot``, ``text``, and
-``section`` blocks instead of a monolithic ``template.txt`` string.
+Sessions assemble LLM prompts from ``slot``, ``plugin_slot`` and ``section``
+blocks. Since 2.0 the block *order* is fixed and split into two chat messages:
+
+* system (same for every turn; generic world text first so agents share a
+  cached prefix, then per-agent text): grid / world rules, compound turn
+  rules, move range, JSON output format, lorebook constant entries, room,
+  character;
+* user (changes every turn): lorebook keyword-triggered entries, memory,
+  enabled plugin slots, passive vision.
+
+Section text and slot options stay editable. Saved layouts with a custom
+order (or old ``text`` / ``lorebook`` blocks) still load: their order is
+ignored and they are mapped onto the fixed layout (see
+:func:`canonicalize_prompt_blocks`).
 """
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -17,6 +30,7 @@ from campaign_rpg_engine.coordinate_mode import (
 from campaign_rpg_engine.llm.prompt_context import (
     PromptContext,
     _compound_turn_rules,
+    apply_turn_verb_availability,
     compound_output_format,
     compound_output_format_relative,
     compound_turn_rules_relative,
@@ -36,7 +50,12 @@ def _is_registered_plugin_slot(name: str) -> bool:
 
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area
-from campaign_rpg_engine.lorebook.matcher import build_scan_corpus, render_lorebook
+from campaign_rpg_engine.llm.prompt_messages import SYSTEM_ROLE, USER_ROLE, PromptMessages
+from campaign_rpg_engine.lorebook.matcher import (
+    build_scan_corpus,
+    render_lorebook,
+    split_lorebook_entries,
+)
 from campaign_rpg_engine.lorebook.models import DEFAULT_LOREBOOK_CHAR_BUDGET, Lorebook
 from campaign_rpg_engine.lorebook.scan_config import LorebookScanConfig
 from campaign_rpg_engine.prompt_template import prompt_context_slots
@@ -55,7 +74,9 @@ SLOT_DESCRIPTIONS: dict[str, str] = {
     "rules": "Alias for compound_rules",
     "move_instructions": "Move targets and move_speed guidance",
     "look_and_interact": "Deprecated — merged into passive_vision (0.6.0c); renders empty",
-    "lorebook": "Inject matched entries from one loaded lorebook (requires lorebook_id option)",
+    "lorebook": "Legacy (pre-2.0) per-book lorebook slot; ignored by the fixed layout",
+    "lorebook_constant": "Constant entries from loaded lorebooks (system message; hidden when empty)",
+    "lorebook_triggered": "Keyword-matched entries from loaded lorebooks (user message; hidden when empty)",
     "output_format": "JSON output shape (editable as a section block)",
 }
 
@@ -134,34 +155,153 @@ class PromptBlock:
         return data
 
 
-def default_prompt_blocks() -> list[PromptBlock]:
-    """Default layout matching ``profiles/default_compound/template.txt``.
+logger = logging.getLogger(__name__)
 
-    Ordered for prefix caching: content that is the same for every agent and
-    every turn comes first, then per-agent static text, then memory (which
-    mostly grows by appending), and the per-turn passive vision last.
+# Fixed 2.0 layout. Plugin slots are inserted before passive vision.
+SYSTEM_PROMPT_LAYOUT: tuple[tuple[str, str], ...] = (
+    ("slot", "grid_description"),
+    ("section", "compound_rules"),
+    ("slot", "move_instructions"),
+    ("section", "output_format"),
+    ("slot", "lorebook_constant"),
+    ("slot", "area_description"),
+    ("slot", "character"),
+)
+USER_PROMPT_LAYOUT: tuple[tuple[str, str], ...] = (
+    ("slot", "lorebook_triggered"),
+    ("slot", "memory"),
+    ("slot", "passive_vision"),
+)
+FIXED_PROMPT_BLOCK_NAMES = frozenset(name for _, name in SYSTEM_PROMPT_LAYOUT + USER_PROMPT_LAYOUT)
+_SYSTEM_BLOCK_NAMES = frozenset(name for _, name in SYSTEM_PROMPT_LAYOUT)
+
+# Headings the renderer adds in front of user-message blocks.
+USER_BLOCK_HEADINGS: dict[str, str] = {
+    "memory": "Memory:",
+    "passive_vision": "Passive Vision:",
+}
+LOREBOOK_CONSTANT_HEADING = "World info:"
+LOREBOOK_TRIGGERED_HEADING = "World info (relevant now):"
+
+# Separator / heading text blocks from pre-2.0 default layouts (dropped silently).
+_LEGACY_LAYOUT_TEXT = frozenset({"", "Memory:", "Passive Vision:"})
+
+
+def prompt_block_role(block: PromptBlock) -> str:
+    """Return ``"system"`` or ``"user"`` for a block in the fixed layout."""
+    if block.name in _SYSTEM_BLOCK_NAMES or block.name == "rules":
+        return SYSTEM_ROLE
+    return USER_ROLE
+
+
+def _default_section_text(name: str) -> str:
+    if name == "output_format":
+        return compound_output_format()
+    return _compound_turn_rules()
+
+
+def default_prompt_blocks() -> list[PromptBlock]:
+    """The fixed prompt layout (system blocks, then user blocks).
+
+    System message: generic per-world text first (identical for every agent,
+    so providers can reuse a cached prefix), then the room, then per-agent
+    character text. User message: per-turn lorebook hits, memory, vision.
     """
-    return [
-        PromptBlock(type="slot", name="grid_description"),
-        PromptBlock(type="text", content="\n\n"),
-        PromptBlock(type="section", name="compound_rules", content=_compound_turn_rules()),
-        PromptBlock(type="text", content="\n\n"),
-        PromptBlock(type="slot", name="move_instructions"),
-        PromptBlock(type="text", content="\n\n"),
-        PromptBlock(
-            type="section",
-            name="output_format",
-            content=compound_output_format(),
-        ),
-        PromptBlock(type="text", content="\n\n"),
-        PromptBlock(type="slot", name="area_description"),
-        PromptBlock(type="text", content="\n\n"),
-        PromptBlock(type="slot", name="character"),
-        PromptBlock(type="text", content="\n\nMemory:\n"),
-        PromptBlock(type="slot", name="memory"),
-        PromptBlock(type="text", content="\n\nPassive Vision:\n"),
-        PromptBlock(type="slot", name="passive_vision"),
+    return _fixed_layout_blocks({}, {}, [])
+
+
+def _fixed_layout_blocks(
+    sections: dict[str, str],
+    slot_options: dict[str, dict[str, Any]],
+    plugin_slots: list[PromptBlock],
+) -> list[PromptBlock]:
+    blocks: list[PromptBlock] = []
+    for block_type, name in SYSTEM_PROMPT_LAYOUT + USER_PROMPT_LAYOUT:
+        if name == "passive_vision":
+            blocks.extend(plugin_slots)
+        if block_type == "section":
+            content = sections.get(name)
+            if content is None:
+                content = _default_section_text(name)
+            blocks.append(PromptBlock(type="section", name=name, content=content))
+        else:
+            options = slot_options.get(name)
+            blocks.append(
+                PromptBlock(type="slot", name=name, options=dict(options) if options else None)
+            )
+    return blocks
+
+
+_LAYOUT_NAMES: tuple[str, ...] = tuple(
+    name for _, name in SYSTEM_PROMPT_LAYOUT + USER_PROMPT_LAYOUT
+)
+
+
+def _layout_rank(block: PromptBlock) -> float | None:
+    name = "compound_rules" if block.name == "rules" else block.name
+    if name in _LAYOUT_NAMES:
+        return float(_LAYOUT_NAMES.index(name))
+    if name and (
+        block.type == "plugin_slot"
+        or (name not in KNOWN_SLOT_NAMES and _is_registered_plugin_slot(name))
+    ):
+        return _LAYOUT_NAMES.index("passive_vision") - 0.5
+    return None
+
+
+def order_blocks_for_layout(blocks: list[PromptBlock]) -> list[PromptBlock]:
+    """Sort *blocks* into the fixed layout order; drop ones with no place in it."""
+    ranked = [(rank, block) for block in blocks if (rank := _layout_rank(block)) is not None]
+    return [block for _, block in sorted(ranked, key=lambda item: item[0])]
+
+
+def canonicalize_prompt_blocks(
+    blocks: list[PromptBlock],
+) -> tuple[list[PromptBlock], list[str]]:
+    """Map any (possibly old, custom-ordered) block list onto the fixed layout.
+
+    Keeps edited section text, slot options and plugin slots; ignores the
+    stored order. Returns ``(blocks, notes)`` where *notes* describes what was
+    ignored (empty when *blocks* already matches the fixed layout).
+    """
+    sections: dict[str, str] = {}
+    slot_options: dict[str, dict[str, Any]] = {}
+    plugin_slots: list[PromptBlock] = []
+    seen_plugins: set[str] = set()
+    dropped: list[str] = []
+    for block in blocks:
+        if block.type == "section" and block.name:
+            name = "compound_rules" if block.name == "rules" else block.name
+            sections.setdefault(name, block.content or "")
+        elif block.type == "text":
+            if (block.content or "").strip() not in _LEGACY_LAYOUT_TEXT:
+                dropped.append("text block")
+        elif block.type in ("slot", "plugin_slot") and block.name:
+            name = block.name
+            if name in FIXED_PROMPT_BLOCK_NAMES:
+                if block.options and name not in slot_options:
+                    slot_options[name] = dict(block.options)
+            elif name in ("compound_rules", "rules", "output_format"):
+                continue  # slot alias of a fixed section
+            elif name not in KNOWN_SLOT_NAMES and _is_registered_plugin_slot(name):
+                if name not in seen_plugins:
+                    seen_plugins.add(name)
+                    plugin_slots.append(PromptBlock(type="plugin_slot", name=name))
+            else:
+                dropped.append(f"{name} slot")
+    fixed = _fixed_layout_blocks(sections, slot_options, plugin_slots)
+    notes: list[str] = []
+    given_order = [
+        (block.name if block.name != "rules" else "compound_rules")
+        for block in blocks
+        if block.type != "text" and block.name in {b.name for b in fixed}
     ]
+    fixed_order = [b.name for b in fixed if b.name in given_order]
+    if list(dict.fromkeys(given_order)) != fixed_order:
+        notes.append("custom block order ignored")
+    if dropped:
+        notes.append("dropped " + ", ".join(sorted(set(dropped))))
+    return fixed, notes
 
 
 def _validate_lorebook_slot(options: dict[str, Any] | None) -> str | None:
@@ -286,13 +426,56 @@ def prompt_blocks_from_dicts(items: list[dict[str, Any]]) -> tuple[list[PromptBl
 
 
 def render_section_block(block: PromptBlock, coordinate_mode: str = "full") -> str:
-    """Render a section block, applying relative-mode overrides for known sections."""
+    """Render a section block, applying relative-mode overrides for known sections.
+
+    The ``verb`` action is hidden when no turn verbs exist (same rule as the
+    locked schema, see :func:`apply_turn_verb_availability`).
+    """
+    text = block.content or ""
     if normalize_coordinate_mode(coordinate_mode) == COORDINATE_MODE_RELATIVE:
         if block.name == "compound_rules" or block.name == "rules":
-            return compound_turn_rules_relative()
-        if block.name == "output_format":
-            return compound_output_format_relative()
-    return block.content or ""
+            text = compound_turn_rules_relative()
+        elif block.name == "output_format":
+            text = compound_output_format_relative()
+    return apply_turn_verb_availability(text)
+
+
+def render_lorebook_part(
+    kind: str,
+    ctx: PromptContext,
+    *,
+    agent: Agent | None = None,
+    area: Area | None = None,
+    lorebooks: dict[str, Lorebook] | None = None,
+    lorebook_char_budget: int = DEFAULT_LOREBOOK_CHAR_BUDGET,
+    lorebook_scan_config: LorebookScanConfig | None = None,
+    passive_vision: str = "",
+) -> str:
+    """Render constant (``kind="constant"``) or keyword-triggered entries of all
+    loaded lorebooks, with a heading. Returns "" when nothing applies."""
+    if not lorebooks or agent is None or area is None:
+        return ""
+    constant_only = kind == "constant"
+    corpus = ""
+    if not constant_only:
+        corpus = build_scan_corpus(
+            agent=agent,
+            area=area,
+            memory_text=ctx.memory,
+            passive_vision=passive_vision or ctx.passive_vision,
+            scan_config=lorebook_scan_config,
+        )
+    bodies: list[str] = []
+    for book_id in sorted(lorebooks):
+        constant, triggered = split_lorebook_entries(
+            lorebooks[book_id], corpus, char_budget=lorebook_char_budget
+        )
+        entries = constant if constant_only else triggered
+        bodies.extend(entry.content.strip() for entry in entries)
+    if not bodies:
+        return ""
+    heading = LOREBOOK_CONSTANT_HEADING if constant_only else LOREBOOK_TRIGGERED_HEADING
+    return heading + "\n" + "\n\n".join(bodies)
 
 
 def render_slot_block(
@@ -312,6 +495,17 @@ def render_slot_block(
 ) -> str:
     """Render one slot block, applying per-block options when supported."""
     assert block.name is not None
+    if block.name in ("lorebook_constant", "lorebook_triggered"):
+        return render_lorebook_part(
+            "constant" if block.name == "lorebook_constant" else "triggered",
+            ctx,
+            agent=agent,
+            area=area,
+            lorebooks=lorebooks,
+            lorebook_char_budget=lorebook_char_budget,
+            lorebook_scan_config=lorebook_scan_config,
+            passive_vision=passive_vision,
+        )
     if block.name == "lorebook":
         if agent is None or area is None or not block.options:
             return ""
@@ -385,7 +579,7 @@ def render_slot_block(
     return prompt_context_slots(ctx).get(block.name, "")
 
 
-def render_prompt_blocks(
+def render_prompt_messages(
     blocks: list[PromptBlock],
     ctx: PromptContext,
     *,
@@ -399,34 +593,57 @@ def render_prompt_blocks(
     lorebook_char_budget: int = DEFAULT_LOREBOOK_CHAR_BUDGET,
     lorebook_scan_config: LorebookScanConfig | None = None,
     passive_vision: str = "",
-) -> str:
-    """Render *blocks* using live values from *ctx*."""
+) -> PromptMessages:
+    """Render *blocks* in the fixed layout order into system + user text.
+
+    Only the given blocks are rendered (sessions always pass the full fixed
+    layout, see :func:`canonicalize_prompt_blocks`); their list order is
+    ignored. Legacy blocks with no place in the layout (``text``, per-book
+    ``lorebook``, ``look_and_interact``) render nothing. Empty blocks (e.g. lorebooks with nothing loaded or matched) are left out
+    entirely, headings included. Non-empty blocks are separated by one blank
+    line.
+    """
     vision_text = passive_vision or ctx.passive_vision
-    parts: list[str] = []
-    for block in blocks:
-        if block.type == "text":
-            parts.append(block.content or "")
-        elif block.type in ("slot", "plugin_slot"):
-            parts.append(
-                render_slot_block(
-                    block,
-                    ctx,
-                    agent=agent,
-                    area=area,
-                    session=session,
-                    vision_units=vision_units,
-                    units_per_tile=units_per_tile,
-                    coordinate_mode=coordinate_mode,
-                    lorebooks=lorebooks,
-                    lorebook_char_budget=lorebook_char_budget,
-                    lorebook_scan_config=lorebook_scan_config,
-                    passive_vision=vision_text,
-                )
+    parts: dict[str, list[str]] = {SYSTEM_ROLE: [], USER_ROLE: []}
+    for block in order_blocks_for_layout(blocks):
+        if block.type == "section":
+            text = render_section_block(block, coordinate_mode)
+        else:
+            text = render_slot_block(
+                block,
+                ctx,
+                agent=agent,
+                area=area,
+                session=session,
+                vision_units=vision_units,
+                units_per_tile=units_per_tile,
+                coordinate_mode=coordinate_mode,
+                lorebooks=lorebooks,
+                lorebook_char_budget=lorebook_char_budget,
+                lorebook_scan_config=lorebook_scan_config,
+                passive_vision=vision_text,
             )
-        elif block.type == "section":
-            assert block.name is not None
-            parts.append(render_section_block(block, coordinate_mode))
-    return "".join(parts).strip()
+        text = (text or "").strip()
+        heading = USER_BLOCK_HEADINGS.get(block.name or "")
+        if heading is not None:
+            # Memory / Passive Vision keep their heading even when empty (pre-2.0 behavior).
+            text = f"{heading}\n{text}".rstrip()
+        if not text:
+            continue
+        parts[prompt_block_role(block)].append(text)
+    return PromptMessages(
+        system="\n\n".join(parts[SYSTEM_ROLE]),
+        user="\n\n".join(parts[USER_ROLE]),
+    )
+
+
+def render_prompt_blocks(
+    blocks: list[PromptBlock],
+    ctx: PromptContext,
+    **kwargs: Any,
+) -> str:
+    """Render *blocks* as one string (system + blank line + user)."""
+    return render_prompt_messages(blocks, ctx, **kwargs).combined()
 
 
 def enrich_blocks_with_previews(
@@ -447,8 +664,11 @@ def enrich_blocks_with_previews(
     """Serialize blocks and attach rendered previews for slot rows."""
     vision_text = passive_vision or ctx.passive_vision
     enriched: list[dict[str, Any]] = []
-    for block in blocks:
+    fixed, _ = canonicalize_prompt_blocks(blocks)
+    for block in fixed:
         data = block.to_dict()
+        data["role"] = prompt_block_role(block)
+        data["fixed"] = block.type != "plugin_slot"
         if block.type in ("slot", "plugin_slot"):
             data["preview"] = render_slot_block(
                 block,
@@ -496,16 +716,12 @@ def _default_section_content() -> dict[str, str]:
 
 
 def prompt_block_catalog() -> dict[str, Any]:
-    """Describe addable block types for campaign-rpg-studio (extensible for new schemas)."""
+    """Describe the prompt layout for campaign-rpg-studio.
+
+    2.0: the layout is fixed (``fixed_layout``); only plugin slots can be added
+    or removed. Section text and slot options remain editable.
+    """
     section_defaults = _default_section_content()
-    slot_options = [
-        {
-            "name": name,
-            "description": SLOT_DESCRIPTIONS.get(name, ""),
-        }
-        for name in sorted(KNOWN_SLOT_NAMES)
-        if name != "rules"
-    ]
     section_options = [
         {
             "name": name,
@@ -533,30 +749,17 @@ def prompt_block_catalog() -> dict[str, Any]:
     return {
         "block_types": [
             {
-                "type": "slot",
-                "label": "Dynamic slot",
-                "description": "Engine-computed content inserted at render time.",
-                "options": slot_options,
-            },
-            {
                 "type": "plugin_slot",
                 "label": "Plugin slot",
-                "description": "Content from an enabled plugin prompt slot.",
+                "description": "Content from an enabled plugin prompt slot (user message, before passive vision).",
                 "options": plugin_slot_options,
             },
-            {
-                "type": "text",
-                "label": "Static text",
-                "description": "Fixed prose or labels copied verbatim into the prompt.",
-                "default_content": "",
-            },
-            {
-                "type": "section",
-                "label": "Editable section",
-                "description": "Named static section; starts from profile default content.",
-                "options": section_options,
-            },
         ],
+        "fixed_layout": {
+            SYSTEM_ROLE: [name for _, name in SYSTEM_PROMPT_LAYOUT],
+            USER_ROLE: [name for _, name in USER_PROMPT_LAYOUT],
+        },
+        "section_defaults": section_options,
         "slot_settings": SLOT_SETTINGS,
         "lorebook_slot": {
             "name": "lorebook",

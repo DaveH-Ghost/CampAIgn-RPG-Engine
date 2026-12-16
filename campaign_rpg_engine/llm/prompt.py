@@ -21,9 +21,21 @@ def assemble_default_compound_prompt(ctx: PromptContext, *, include_examples: bo
 
 
 def build_compound_prompt(agent: Agent, area: Area, include_examples: bool = False) -> str:
-    """Build the default compound LLM prompt for one agent turn."""
+    """Build the default compound LLM prompt for one agent turn (system + user as one string).
+
+    Uses the fixed default block layout, like ``Session.build_prompt`` in full
+    coordinate mode without vision units.
+    """
+    from campaign_rpg_engine.prompt_blocks import default_prompt_blocks
+
     ctx = build_prompt_context(agent, area)
-    return assemble_default_compound_prompt(ctx, include_examples=include_examples)
+    return default_compound_profile().build_prompt(
+        ctx,
+        include_examples=include_examples,
+        blocks=default_prompt_blocks(),
+        agent=agent,
+        area=area,
+    )
 
 
 def build_prompt(agent: Agent, area: Area, include_examples: bool = False) -> str:

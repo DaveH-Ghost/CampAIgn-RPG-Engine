@@ -96,6 +96,20 @@ def _variant(
     }
 
 
+def available_turn_verbs() -> list[str]:
+    """Turn verbs the ``verb`` action may use right now (empty: no ``verb`` action).
+
+    Single source of truth shared by the locked schema (a ``verb`` variant
+    exists only when this is non-empty) and the prompt text (the ``verb`` rule
+    and JSON-template option are hidden when it is empty). The registry is
+    process-wide, so the answer is the same for every agent and turn, which
+    keeps the cached system message stable.
+    """
+    from campaign_rpg_engine.turn_verbs.registry import list_registered_turn_verbs
+
+    return [verb for verb in list_registered_turn_verbs() if verb]
+
+
 def build_locked_turn_schema(
     agent: Agent,
     area: Area,
@@ -106,9 +120,7 @@ def build_locked_turn_schema(
     from campaign_rpg_engine.perception import get_visible_look_target_ids
 
     if turn_verbs is None:
-        from campaign_rpg_engine.turn_verbs.registry import list_registered_turn_verbs
-
-        turn_verbs = list_registered_turn_verbs()
+        turn_verbs = available_turn_verbs()
 
     visible_ids = list(dict.fromkeys(get_visible_look_target_ids(agent, area)))
     common: dict[str, dict[str, Any]] = {

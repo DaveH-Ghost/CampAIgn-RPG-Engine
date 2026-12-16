@@ -16,6 +16,7 @@ from pathlib import Path
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area, create_initial_area
 from campaign_rpg_engine.llm.prompt_context import PromptContext
+from campaign_rpg_engine.llm.prompt_messages import PromptMessages
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 from campaign_rpg_engine.prompt_template import PromptTemplate
 
@@ -72,9 +73,47 @@ class GameProfile:
         passive_vision: str = "",
         session: object | None = None,
     ) -> str:
-        """Assemble the LLM prompt from engine-built context."""
+        """Assemble the LLM prompt from engine-built context (system + user as one string)."""
+        return self.build_prompt_messages(
+            ctx,
+            include_examples=include_examples,
+            blocks=blocks,
+            agent=agent,
+            area=area,
+            vision_units=vision_units,
+            units_per_tile=units_per_tile,
+            coordinate_mode=coordinate_mode,
+            lorebooks=lorebooks,
+            lorebook_char_budget=lorebook_char_budget,
+            lorebook_scan_config=lorebook_scan_config,
+            passive_vision=passive_vision,
+            session=session,
+        ).combined()
+
+    def build_prompt_messages(
+        self,
+        ctx: PromptContext,
+        *,
+        include_examples: bool | None = None,
+        blocks: list | None = None,
+        agent: Agent | None = None,
+        area: Area | None = None,
+        vision_units: str = "",
+        units_per_tile: int | None = None,
+        coordinate_mode: str = "full",
+        lorebooks: dict | None = None,
+        lorebook_char_budget: int | None = None,
+        lorebook_scan_config=None,
+        passive_vision: str = "",
+        session: object | None = None,
+    ) -> PromptMessages:
+        """Assemble the [system, user] prompt from engine-built context.
+
+        With *blocks* the fixed 2.0 layout is used. Without blocks the profile
+        ``template.txt`` is rendered as a single user message (legacy path).
+        """
         from campaign_rpg_engine.lorebook.models import DEFAULT_LOREBOOK_CHAR_BUDGET
-        from campaign_rpg_engine.prompt_blocks import render_prompt_blocks
+        from campaign_rpg_engine.prompt_blocks import render_prompt_messages
 
         show_examples = (
             self.include_examples_default if include_examples is None else include_examples
@@ -84,9 +123,9 @@ class GameProfile:
             DEFAULT_LOREBOOK_CHAR_BUDGET if lorebook_char_budget is None else lorebook_char_budget
         )
         if use_blocks is None:
-            prompt = self.template.render_context(ctx)
+            messages = PromptMessages(system="", user=self.template.render_context(ctx).strip())
         else:
-            prompt = render_prompt_blocks(
+            messages = render_prompt_messages(
                 use_blocks,
                 ctx,
                 agent=agent,
@@ -101,10 +140,15 @@ class GameProfile:
                 passive_vision=passive_vision or ctx.passive_vision,
             )
         if show_examples and self.few_shot_examples.strip():
-            prompt = (
-                f"{prompt}\n\nHere are compound turn examples:\n{self.few_shot_examples.strip()}"
+            # Opt-in only (off by default): few-shots go after the per-turn text.
+            messages = PromptMessages(
+                system=messages.system,
+                user=(
+                    f"{messages.user}\n\nHere are compound turn examples:\n"
+                    f"{self.few_shot_examples.strip()}"
+                ),
             )
-        return prompt.strip()
+        return PromptMessages(system=messages.system.strip(), user=messages.user.strip())
 
 
 def _load_profile_dir(

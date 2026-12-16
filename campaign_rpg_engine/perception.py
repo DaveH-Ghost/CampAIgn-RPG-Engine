@@ -115,7 +115,8 @@ def build_passive_vision(
     if include_you_are_at:
         lines.append(f"You are at {agent.position}.")
     lines.append(PASSIVE_VISION_LOOK_RULE)
-    lines.append(PASSIVE_VISION_FAR_RULE)
+    # [far] is explained once, in the static compound rules (system message);
+    # PASSIVE_VISION_FAR_RULE is kept for API compatibility only.
 
     memory = agent.memory
 

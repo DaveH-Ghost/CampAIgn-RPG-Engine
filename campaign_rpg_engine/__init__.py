@@ -57,6 +57,7 @@ from campaign_rpg_engine.llm.client import (
     set_llm_force_json,
 )
 from campaign_rpg_engine.llm.prompt_context import PromptContext, build_prompt_context
+from campaign_rpg_engine.llm.prompt_messages import PromptMessages
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 from campaign_rpg_engine.llm.token_estimate import (
     DEFAULT_INPUT_WARNING_PERCENT,
@@ -127,11 +128,13 @@ from campaign_rpg_engine.object_action import ActionKind, ObjectAction
 from campaign_rpg_engine.perception import build_passive_vision
 from campaign_rpg_engine.prompt_blocks import (
     PromptBlock,
+    canonicalize_prompt_blocks,
     default_prompt_blocks,
     enrich_blocks_with_previews,
     prompt_block_catalog,
     prompt_blocks_from_dicts,
     prompt_slot_catalog,
+    render_prompt_messages,
     validate_prompt_blocks,
 )
 from campaign_rpg_engine.prompt_slots import (
@@ -251,6 +254,7 @@ __all__ = [
     "create_initial_area",
     "default_compound_profile",
     "default_module_id",
+    "canonicalize_prompt_blocks",
     "default_prompt_blocks",
     "delete_area_by_id",
     "derive_lorebook_id_from_filename",
@@ -311,7 +315,9 @@ __all__ = [
     "set_llm_force_json",
     "unregister_event_listeners",
     "validate_area_template",
+    "render_prompt_messages",
     "validate_prompt_blocks",
+    "PromptMessages",
     "validate_template",
     "with_st_entry_defaults",
 ]

@@ -11,6 +11,7 @@ from campaign_rpg_engine.lorebook.matcher import (
     build_scan_corpus,
     match_lorebook_entries,
     render_lorebook,
+    split_lorebook_entries,
 )
 from campaign_rpg_engine.lorebook.models import DEFAULT_LOREBOOK_CHAR_BUDGET, Lorebook, LoreEntry
 from campaign_rpg_engine.lorebook.scan_config import LorebookScanConfig, describe_scan_sources
@@ -33,6 +34,7 @@ __all__ = [
     "load_lorebook_from_path",
     "match_lorebook_entries",
     "render_lorebook",
+    "split_lorebook_entries",
     "new_st_entry_dict",
     "with_st_entry_defaults",
 ]
