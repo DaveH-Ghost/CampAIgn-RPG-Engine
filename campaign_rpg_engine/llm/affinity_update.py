@@ -26,7 +26,15 @@ def build_affinity_update_prompt(
     personality: str = "",
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
+    merge_summaries: bool = False,
 ) -> str:
+    """
+    Build the Call B prompt.
+
+    ``merge_summaries=False`` (affinity): the blurb is a full replacement.
+    ``merge_summaries=True`` (affinity_2): the model must keep important prior
+    facts and add new ones, still within ``max_summary_chars``.
+    """
     from campaign_rpg_engine.llm.memory_summary import format_consolidation_identity_preamble
 
     blocks: list[str] = []
@@ -47,6 +55,24 @@ When to emit -1: {minus_guidance(score, name)}"""
         appearance=appearance,
         other_agents=other_agents,
     )
+    if merge_summaries:
+        summary_mode = (
+            "(merge: keep the important facts from the prior summary that still hold and\n"
+            "add what is new from this window)"
+        )
+        summary_rule = (
+            "- Relationship summary: MERGE the prior summary with this window. Keep important\n"
+            "  prior facts (promises, debts, betrayals, help given, shared history) even if this\n"
+            "  window does not mention them; add the new facts; drop trivia first when space is\n"
+            f"  tight. At most {max_summary_chars} characters, concrete facts\n"
+            "  (“She covered for you on watch”), not adjective stacks."
+        )
+    else:
+        summary_mode = "(full replacement)"
+        summary_rule = (
+            f"- Relationship summary: 1–2 short sentences, at most {max_summary_chars} characters,\n"
+            "  concrete facts (“She covered for you on watch”), not adjective stacks."
+        )
     return f"""You update relationship affinities for {agent_name} in a grid-area RPG simulation.
 
 {identity}
@@ -56,13 +82,12 @@ Award affinity deltas ONLY from events in that window. Use prior relationship su
 for continuity of the short blurb — do NOT re-score old history that is not reflected
 in this window. Prefer delta 0 when nothing relationship-relevant happened.
 
-For each listed agent, return an updated short relationship summary (full replacement)
+For each listed agent, return an updated short relationship summary {summary_mode}
 and a delta of -1, 0, or +1 following the per-score guidance.
 
 Rules:
 - Score deltas must come from THIS WINDOW only.
-- Relationship summary: 1–2 short sentences, at most {max_summary_chars} characters,
-  concrete facts (“She covered for you on watch”), not adjective stacks.
+{summary_rule}
 - Match pronouns and gendered language to {agent_name}'s personality and appearance above
   (do not default to “he” / “she” without that context).
 - Do not invent agents or events.
@@ -236,6 +261,7 @@ def generate_affinity_updates(
     personality: str = "",
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
+    merge_summaries: bool = False,
 ) -> list[dict[str, Any]]:
     """Call the LLM for affinity deltas + relationship blurbs (Call B)."""
     if not candidates:
@@ -248,6 +274,7 @@ def generate_affinity_updates(
         personality=personality,
         appearance=appearance,
         other_agents=other_agents,
+        merge_summaries=merge_summaries,
     )
     raw_output: str | None = None
     turn = turn_number or 0
