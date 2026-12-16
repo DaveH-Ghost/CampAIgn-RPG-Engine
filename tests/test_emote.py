@@ -9,6 +9,7 @@ from campaign_rpg_engine.emote_phrasing import (
     emote_target_phrase_for_actor,
     emote_target_phrase_for_witness,
     emote_target_phrase_neutral,
+    format_emote_line,
     normalize_emote_verb,
 )
 from campaign_rpg_engine.llm.prompt import build_compound_prompt
@@ -108,6 +109,44 @@ def test_phrasing_helpers():
     )
     area.add_agent(goblin)
     assert emote_target_phrase_for_witness(area, goblin.id, goblin) == "you"
+
+
+def test_emote_does_not_repeat_target_already_named_in_text():
+    # Verb text already names the target: no trailing "at <target>".
+    assert (
+        format_emote_line("Grixa", "stomped her foot and pointed accusingly at the Explorer", "Explorer")
+        == "[emote] Grixa stomped her foot and pointed accusingly at the Explorer."
+    )
+    # Case-insensitive.
+    assert format_emote_line("Grixa", "glared at THE explorer", "Explorer") == (
+        "[emote] Grixa glared at THE explorer."
+    )
+    # Witness phrasing "you".
+    assert format_emote_line("Grixa", "waved at you", "you") == "[emote] Grixa waved at you."
+    # Object phrase with leading "the".
+    assert format_emote_line("Explorer", "pointed at the Wooden Sign", "the Wooden Sign") == (
+        "[emote] Explorer pointed at the Wooden Sign."
+    )
+    # Target not named: "at <target>" is still appended.
+    assert format_emote_line("Explorer", "smiled", "Goblin") == "[emote] Explorer smiled at Goblin."
+    # Whole-word check: "Annoyed" does not name "Ann".
+    assert format_emote_line("Bob", "looked annoyed", "Ann") == "[emote] Bob looked annoyed at Ann."
+
+
+def test_emote_action_result_has_no_duplicate_target():
+    area = create_initial_area()
+    agent = area.get_agent()
+    goblin = Agent(
+        id="agent_goblin_01",
+        name="Goblin",
+        personality="x",
+        description="x",
+        position=(0, 0),
+    )
+    area.add_agent(goblin)
+    outcome = emote(agent, area, goblin.id, "pointed accusingly at the Goblin")
+    assert outcome.result == "[emote] Explorer pointed accusingly at the Goblin."
+    assert outcome.passive_result == "[emote] Explorer pointed accusingly at the Goblin."
 
 
 def test_emote_witness_at_you_in_memory():

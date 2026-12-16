@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area
 
@@ -79,11 +81,38 @@ def emote_target_phrase_for_witness(
     return emote_target_phrase_neutral(area, target)
 
 
+def emote_text_names_target(verb: str, target_phrase: str) -> bool:
+    """
+    True when *verb* already names the emote target (case-insensitive, whole word).
+
+    Checks the phrase as shown (``the Explorer``, ``you``) and without a leading
+    ``the``, so ``pointed accusingly at the Explorer`` is not followed by
+    ``at Explorer``.
+    """
+    phrase = (target_phrase or "").strip().rstrip(".")
+    if not phrase or not verb:
+        return False
+    names = {phrase}
+    if phrase.casefold().startswith("the "):
+        names.add(phrase[4:].strip())
+    text = verb.casefold()
+    for name in names:
+        if not name:
+            continue
+        if re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", text):
+            return True
+    return False
+
+
 def format_emote_line(actor_name: str, action_name: str, target_phrase: str) -> str:
-    """Format a third-person emote line tagged as cosmetic roleplay."""
+    """
+    Format a third-person emote line tagged as cosmetic roleplay.
+
+    ``at <target>`` is not appended when the emote text already names the target.
+    """
     verb = normalize_emote_verb(actor_name, action_name)
     phrase = (target_phrase or "").strip()
-    if not phrase:
+    if not phrase or emote_text_names_target(verb, phrase):
         body = f"{actor_name} {verb}."
     else:
         body = f"{actor_name} {verb} at {phrase}."
