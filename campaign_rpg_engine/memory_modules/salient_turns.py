@@ -61,6 +61,155 @@ class _RenderBlock:
     in_recency_floor: bool
 
 
+# Public alias so other modules (e.g. affinity_2) can reuse budgeted rendering.
+RenderBlock = _RenderBlock
+
+
+def build_render_blocks(
+    turns: list[TurnRecord],
+    witnessed_before: list[list[WitnessedEvent]],
+    pending: list[WitnessedEvent],
+    *,
+    recency_floor: int,
+) -> list[_RenderBlock]:
+    """
+    Split stored turns into render blocks (witness groups + own turns).
+
+    Turns inside the last ``recency_floor`` keep all steps; older turns keep
+    only salient steps (see ``select_salient_steps``).
+    """
+    blocks: list[_RenderBlock] = []
+    order = 0
+    total = len(turns)
+    recency_start = max(0, total - recency_floor)
+
+    for index, turn in enumerate(turns):
+        in_recency_floor = index >= recency_start
+        witnessed = witnessed_before[index] if index < len(witnessed_before) else []
+        if witnessed:
+            blocks.append(
+                _RenderBlock(
+                    order=order,
+                    text=join_lines(
+                        format_witnessed_events(
+                            witnessed,
+                            f"Before turn {turn.turn_number}, you observed:",
+                        )
+                    ),
+                    salience=WITNESS_SALIENCE,
+                    in_recency_floor=in_recency_floor,
+                )
+            )
+            order += 1
+
+        selected_steps = select_salient_steps(turn.steps, in_recency_floor=in_recency_floor)
+        result_text = join_step_results(selected_steps)
+        include_reasoning = should_include_reasoning(index, total)
+        if not result_text and not (include_reasoning and turn.reasoning):
+            continue
+
+        block_salience = (
+            max(step_salience(step.kind) for step in selected_steps) if selected_steps else 0
+        )
+        blocks.append(
+            _RenderBlock(
+                order=order,
+                text=join_lines(
+                    format_own_turn(
+                        turn,
+                        include_reasoning=include_reasoning,
+                        result_text=result_text,
+                    )
+                ),
+                salience=block_salience,
+                in_recency_floor=in_recency_floor,
+            )
+        )
+        order += 1
+
+    if pending:
+        if turns:
+            heading = f"Since turn {turns[-1].turn_number}, you observed:"
+        else:
+            heading = "You observed:"
+        blocks.append(
+            _RenderBlock(
+                order=order,
+                text=join_lines(format_witnessed_events(pending, heading)),
+                salience=WITNESS_SALIENCE,
+                in_recency_floor=True,
+            )
+        )
+    return blocks
+
+
+def select_blocks_for_budget(
+    blocks: list[_RenderBlock],
+    char_budget: int,
+    *,
+    newest_first: bool = False,
+) -> list[_RenderBlock]:
+    """
+    Pick blocks that fit ``char_budget`` (blank-line separators included).
+
+    Default (salient_turns): recency-floor blocks newest first, then the rest by
+    salience. ``newest_first=True``: strictly newest to oldest, stopping at the
+    first block that no longer fits so the kept detail stays contiguous.
+    The single newest block is always kept even if it alone exceeds the budget.
+    """
+    selected: list[_RenderBlock] = []
+    used = 0
+
+    def try_add(block: _RenderBlock) -> bool:
+        nonlocal used
+        extra = 2 if selected else 0  # blank line between blocks
+        cost = len(block.text) + extra
+        if selected and used + cost > char_budget:
+            return False
+        if not selected and cost > char_budget:
+            selected.append(block)
+            used = cost
+            return True
+        if used + cost > char_budget:
+            return False
+        selected.append(block)
+        used += cost
+        return True
+
+    if newest_first:
+        for block in sorted(blocks, key=lambda item: item.order, reverse=True):
+            if not try_add(block):
+                break
+        return selected
+
+    recency = [block for block in blocks if block.in_recency_floor]
+    for block in sorted(recency, key=lambda item: item.order, reverse=True):
+        try_add(block)
+
+    remaining = [block for block in blocks if block not in selected]
+    remaining.sort(key=lambda item: (-item.salience, -item.order))
+    for block in remaining:
+        try_add(block)
+
+    return selected
+
+
+def render_selected_blocks(blocks: list[_RenderBlock], selected: list[_RenderBlock]) -> str:
+    """Join selected blocks chronologically, with an omission line when older ones were cut."""
+    if not selected:
+        return blocks[-1].text if blocks else ""
+    ordered = sorted(selected, key=lambda block: block.order)
+    lines: list[str] = []
+    if ordered[0].order > 0:
+        lines.append(OMISSION_LINE)
+        lines.append("")
+    for index, block in enumerate(ordered):
+        if index > 0:
+            lines.append("")
+        lines.append(block.text)
+    return join_lines(lines)
+
+
 @dataclass
 class SalientTurnsModule:
     """
@@ -105,118 +254,18 @@ class SalientTurnsModule:
         blocks = self._build_render_blocks()
         if not blocks:
             return ""
-        selected = self._select_blocks_for_budget(blocks)
-        if not selected:
-            return blocks[-1].text if blocks else ""
-
-        selected.sort(key=lambda block: block.order)
-        lines: list[str] = []
-        if selected[0].order > 0:
-            lines.append(OMISSION_LINE)
-            lines.append("")
-
-        for index, block in enumerate(selected):
-            if index > 0:
-                lines.append("")
-            lines.append(block.text)
-
-        return join_lines(lines)
+        return render_selected_blocks(blocks, self._select_blocks_for_budget(blocks))
 
     def _build_render_blocks(self) -> list[_RenderBlock]:
-        blocks: list[_RenderBlock] = []
-        order = 0
-        total = len(self._turns)
-        recency_start = max(0, total - self.recency_floor)
-
-        for index, turn in enumerate(self._turns):
-            in_recency_floor = index >= recency_start
-            witnessed = self._witnessed_before[index] if index < len(self._witnessed_before) else []
-            if witnessed:
-                blocks.append(
-                    _RenderBlock(
-                        order=order,
-                        text=join_lines(
-                            format_witnessed_events(
-                                witnessed,
-                                f"Before turn {turn.turn_number}, you observed:",
-                            )
-                        ),
-                        salience=WITNESS_SALIENCE,
-                        in_recency_floor=in_recency_floor,
-                    )
-                )
-                order += 1
-
-            selected_steps = select_salient_steps(turn.steps, in_recency_floor=in_recency_floor)
-            result_text = join_step_results(selected_steps)
-            include_reasoning = should_include_reasoning(index, total)
-            if not result_text and not (include_reasoning and turn.reasoning):
-                continue
-
-            block_salience = (
-                max(step_salience(step.kind) for step in selected_steps) if selected_steps else 0
-            )
-            blocks.append(
-                _RenderBlock(
-                    order=order,
-                    text=join_lines(
-                        format_own_turn(
-                            turn,
-                            include_reasoning=include_reasoning,
-                            result_text=result_text,
-                        )
-                    ),
-                    salience=block_salience,
-                    in_recency_floor=in_recency_floor,
-                )
-            )
-            order += 1
-
-        if self._pending:
-            if self._turns:
-                heading = f"Since turn {self._turns[-1].turn_number}, you observed:"
-            else:
-                heading = "You observed:"
-            blocks.append(
-                _RenderBlock(
-                    order=order,
-                    text=join_lines(format_witnessed_events(self._pending, heading)),
-                    salience=WITNESS_SALIENCE,
-                    in_recency_floor=True,
-                )
-            )
-        return blocks
+        return build_render_blocks(
+            self._turns,
+            self._witnessed_before,
+            self._pending,
+            recency_floor=self.recency_floor,
+        )
 
     def _select_blocks_for_budget(self, blocks: list[_RenderBlock]) -> list[_RenderBlock]:
-        selected: list[_RenderBlock] = []
-        used = 0
-
-        def try_add(block: _RenderBlock) -> bool:
-            nonlocal used
-            extra = 2 if selected else 0  # blank line between blocks
-            cost = len(block.text) + extra
-            if selected and used + cost > self.char_budget:
-                return False
-            if not selected and cost > self.char_budget:
-                selected.append(block)
-                used = cost
-                return True
-            if used + cost > self.char_budget:
-                return False
-            selected.append(block)
-            used += cost
-            return True
-
-        recency = [block for block in blocks if block.in_recency_floor]
-        for block in sorted(recency, key=lambda item: item.order, reverse=True):
-            try_add(block)
-
-        remaining = [block for block in blocks if block not in selected]
-        remaining.sort(key=lambda item: (-item.salience, -item.order))
-        for block in remaining:
-            try_add(block)
-
-        return selected
+        return select_blocks_for_budget(blocks, self.char_budget)
 
     def _evict_storage_if_needed(self) -> None:
         while len(self._turns) > self.storage_window:
