@@ -126,10 +126,7 @@ class RollingSummaryModule:
         return self._consolidation_runner.state
 
     def record_turn(self, record: TurnRecord, ctx: MemoryRecordContext) -> None:
-        self._witnessed_before.append(list(self._pending))
-        self._pending.clear()
-        self._turns.append(record)
-        self._total_turns += 1
+        self._ingest_own_turn(record)
 
         if self._should_summarize():
             self._schedule_consolidation(
@@ -139,6 +136,13 @@ class RollingSummaryModule:
                 appearance=ctx.appearance,
                 other_agents=ctx.other_agents,
             )
+
+    def _ingest_own_turn(self, record: TurnRecord) -> None:
+        """Move pending witnesses into the per-turn buffer and append the own turn."""
+        self._witnessed_before.append(list(self._pending))
+        self._pending.clear()
+        self._turns.append(record)
+        self._total_turns += 1
 
     def record_observation(self, event: WitnessedEvent, ctx: MemoryObserveContext) -> None:
         del ctx

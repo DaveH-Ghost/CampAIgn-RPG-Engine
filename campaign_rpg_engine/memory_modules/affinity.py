@@ -110,10 +110,29 @@ class AffinityModule(RollingSummaryModule):
         appearance: str = "",
         other_agents: tuple[tuple[str, str], ...] = (),
     ) -> None:
+        snapshot = self._build_consolidation_snapshot(
+            agent_name,
+            turn_number,
+            personality=personality,
+            appearance=appearance,
+            other_agents=other_agents,
+        )
+        self._start_consolidation(snapshot)
+
+    def _build_consolidation_snapshot(
+        self,
+        agent_name: str,
+        turn_number: int,
+        *,
+        personality: str = "",
+        appearance: str = "",
+        other_agents: tuple[tuple[str, str], ...] = (),
+    ) -> ConsolidationSnapshot:
+        """Freeze the interval batch + affinity candidates for Call A/B."""
         batch_turns, batch_witnessed = self._turns_for_summary_batch()
         batch_text = format_turns_batch_for_summary(batch_turns, batch_witnessed)
         candidates = self._build_candidates(batch_turns, batch_witnessed, batch_text)
-        snapshot = ConsolidationSnapshot(
+        return ConsolidationSnapshot(
             turns=copy.deepcopy(batch_turns),
             witnessed_before=copy.deepcopy(batch_witnessed),
             agent_name=agent_name,
@@ -126,13 +145,19 @@ class AffinityModule(RollingSummaryModule):
                 "other_agents": list(other_agents),
             },
         )
+
+    def _start_consolidation(self, snapshot: ConsolidationSnapshot) -> None:
         self._consolidation_runner.start(
             snapshot,
             background=self.background_consolidation and concurrent_llm_calls_enabled(),
             run=self._run_affinity_consolidation,
             on_success=self._apply_affinity_consolidation,
-            thread_name=f"affinity-{agent_name}-turn-{turn_number}",
+            thread_name=f"{self.module_id}-{snapshot.agent_name}-turn-{snapshot.turn_number}",
         )
+
+    def _affinity_generator_options(self) -> dict[str, Any]:
+        """Extra keyword arguments for Call B (subclass hook; none by default)."""
+        return {}
 
     def ensure_ready_for_turn(self) -> None:
         self._consolidation_runner.ensure_ready(
@@ -172,6 +197,7 @@ class AffinityModule(RollingSummaryModule):
                 max_summary_chars=self.relationship_summary_max_chars,
                 turn_number=snapshot.turn_number,
                 **identity,
+                **self._affinity_generator_options(),
             )
 
         if concurrent_llm_calls_enabled():
@@ -246,7 +272,10 @@ class AffinityModule(RollingSummaryModule):
         ids.update(
             agent_id for agent_id in self._window_nearby_ids if _is_trackable_affinity_actor(agent_id)
         )
+        return self._candidates_from_ids(ids)
 
+    def _candidates_from_ids(self, ids: set[str]) -> list[dict[str, Any]]:
+        """Candidate rows (id, name, current score, prior summary) sorted by id."""
         candidates: list[dict[str, Any]] = []
         for agent_id in sorted(ids):
             if not _is_trackable_affinity_actor(agent_id):
