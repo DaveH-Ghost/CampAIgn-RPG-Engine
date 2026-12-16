@@ -38,6 +38,8 @@ def test_default_prompt_static_prefix_shared_between_agents():
 
 def test_custom_prompt_block_order_is_kept_verbatim():
     session = Session.from_default()
+    # Relative mode replaces custom rules text, so keep this order check in full mode.
+    session.set_coordinate_mode("full")
     legacy = [
         PromptBlock(type="slot", name="character"),
         PromptBlock(type="text", content="\n\nPassive Vision:\n"),

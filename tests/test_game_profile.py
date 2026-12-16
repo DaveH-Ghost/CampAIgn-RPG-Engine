@@ -20,6 +20,9 @@ def test_default_profile_prompt_contains_required_sections():
 
 def test_default_profile_matches_build_compound_prompt():
     session = Session.from_default()
+    # Legacy builder renders full coordinates; pin the session to that mode.
+    session.set_coordinate_mode("full")
+    session.set_vision_units("", None)
     agent = session.get_active_agent()
     legacy = build_compound_prompt(agent, session.area)
     via_profile = session.build_prompt()

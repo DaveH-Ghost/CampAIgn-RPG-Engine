@@ -26,6 +26,9 @@ def test_default_blocks_match_template_render():
 
 def test_session_build_prompt_uses_blocks():
     session = Session.from_default()
+    # Direct block/template renders default to full coordinates.
+    session.set_coordinate_mode("full")
+    session.set_vision_units("", None)
     profile = session.profile
     agent = session.get_active_agent()
     ctx = build_prompt_context(agent, session.get_area_for_agent(agent))
@@ -46,6 +49,8 @@ def test_reorder_blocks_changes_prompt():
 
 def test_section_override_changes_rules():
     session = Session.from_default()
+    # Relative mode swaps in its own rules text, so test the override in full mode.
+    session.set_coordinate_mode("full")
     blocks = default_prompt_blocks()
     custom = []
     for block in blocks:

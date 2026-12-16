@@ -351,12 +351,19 @@ def load_session_from_snapshot(data: dict[str, Any]):
         active_area_id=active_area_id,
     )
     session.session_turn = int(data.get("session_turn", 0))
+    # Saves that predate these fields keep the behavior they were played with
+    # (full coordinates, no units) instead of picking up the new-session defaults.
     session.vision_units = str(data.get("vision_units", ""))
     per_tile = data.get("vision_units_per_tile")
     session.vision_units_per_tile = int(per_tile) if per_tile is not None else None
-    from campaign_rpg_engine.coordinate_mode import normalize_coordinate_mode
+    from campaign_rpg_engine.coordinate_mode import (
+        LEGACY_COORDINATE_MODE,
+        normalize_coordinate_mode,
+    )
 
-    session.coordinate_mode = normalize_coordinate_mode(data.get("coordinate_mode"))
+    session.coordinate_mode = normalize_coordinate_mode(
+        data.get("coordinate_mode", LEGACY_COORDINATE_MODE)
+    )
     session.lorebook_char_budget = int(
         data.get("lorebook_char_budget", session.lorebook_char_budget)
     )

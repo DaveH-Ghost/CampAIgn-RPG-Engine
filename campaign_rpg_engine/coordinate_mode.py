@@ -11,6 +11,14 @@ COORDINATE_MODE_RELATIVE: CoordinateMode = "relative"
 
 SUPPORTED_COORDINATE_MODES = frozenset({COORDINATE_MODE_FULL, COORDINATE_MODE_RELATIVE})
 
+# Defaults for brand-new sessions (D&D style: relative bearings, 5 ft per tile).
+# Saves/snapshots written before these fields existed load with the legacy
+# values (full coordinates, no units) instead; see session_persistence.
+DEFAULT_COORDINATE_MODE: CoordinateMode = COORDINATE_MODE_RELATIVE
+DEFAULT_VISION_UNITS = "ft"
+DEFAULT_VISION_UNITS_PER_TILE = 5
+LEGACY_COORDINATE_MODE: CoordinateMode = COORDINATE_MODE_FULL
+
 
 def normalize_coordinate_mode(value: str | None) -> CoordinateMode:
     """Return a supported coordinate mode (default ``full``)."""

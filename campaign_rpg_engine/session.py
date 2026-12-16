@@ -140,11 +140,17 @@ class Session:
             raise ValueError(f"Unknown active_agent_id: {active_agent_id!r}")
         self.active_agent_id = agent.id
         self._prompt_blocks: list | None = None
-        self.vision_units: str = ""
-        self.vision_units_per_tile: int | None = None
-        from campaign_rpg_engine.coordinate_mode import COORDINATE_MODE_FULL
+        from campaign_rpg_engine.coordinate_mode import (
+            DEFAULT_COORDINATE_MODE,
+            DEFAULT_VISION_UNITS,
+            DEFAULT_VISION_UNITS_PER_TILE,
+        )
 
-        self.coordinate_mode: str = COORDINATE_MODE_FULL
+        # New sessions default to D&D style (relative bearings, 5 ft per tile).
+        # Loading a save overwrites these with the saved values.
+        self.vision_units: str = DEFAULT_VISION_UNITS
+        self.vision_units_per_tile: int | None = DEFAULT_VISION_UNITS_PER_TILE
+        self.coordinate_mode: str = DEFAULT_COORDINATE_MODE
         from campaign_rpg_engine.lorebook.models import DEFAULT_LOREBOOK_CHAR_BUDGET, Lorebook
 
         self._lorebooks: dict[str, Lorebook] = {}
