@@ -210,4 +210,6 @@ def test_force_json_alias_now_applies_to_openrouter_wrapped(turn_calls, local_en
     fmt = turn_calls[0]["response_format"]
     assert fmt["type"] == "json_schema"
     assert list(fmt["json_schema"]["schema"]["properties"]) == ["turn"]
-    assert "extra_body" not in turn_calls[0]
+    extra = turn_calls[0].get("extra_body")
+    assert extra is None or set(extra) == {"reasoning"}
+    assert "provider" not in turn_calls[0]

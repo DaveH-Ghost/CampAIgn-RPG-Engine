@@ -320,7 +320,10 @@ def test_client_sends_system_and_user_for_each_provider(monkeypatch, provider):
             assert call["response_format"] == {"type": "json_object"}
         else:
             assert call["response_format"]["type"] == "json_schema"
-        assert "extra_body" not in call
+        extra = call.get("extra_body")
+        assert extra is None or set(extra) == {"reasoning"}
+        assert "provider" not in call
+        assert "require_parameters" not in json.dumps(call)
 
 
 def test_input_limit_counts_both_messages(monkeypatch):

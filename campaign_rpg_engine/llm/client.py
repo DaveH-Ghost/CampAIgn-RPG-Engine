@@ -394,6 +394,104 @@ def set_llm_force_json(mode: str) -> None:
     os.environ[LLM_FORCE_JSON_ENV] = canonical
 
 
+# Reasoning (hidden thinking tokens) for OpenRouter reasoning models such as
+# deepseek/deepseek-v4-flash, which reasons at "high" effort by default.
+# LLM_REASONING = default (or unset / blank / unknown) -> send nothing; provider default
+# LLM_REASONING = off (or none)                        -> reasoning {"effort": "none"}
+# LLM_REASONING = low | medium | high | xhigh          -> reasoning {"effort": <value>}
+# Sent best-effort as extra_body only for OpenRouter; never with provider routing or
+# require_parameters, so providers are never filtered. Featherless and local: not sent.
+LLM_REASONING_ENV = "LLM_REASONING"
+REASONING_DEFAULT = "default"
+REASONING_MODES: tuple[str, ...] = ("default", "off", "low", "medium", "high", "xhigh")
+_REASONING_OFF_VALUES = frozenset({"off", "none", "0", "false", "no", "disabled"})
+
+
+def normalize_llm_reasoning(mode: str) -> str | None:
+    """Canonical reasoning mode for *mode* (``none`` means ``off``), or None if unknown."""
+    value = str(mode).strip().lower()
+    if value in ("", "default", "auto", "provider"):
+        return REASONING_DEFAULT
+    if value in _REASONING_OFF_VALUES:
+        return "off"
+    if value in ("low", "medium", "high", "xhigh"):
+        return value
+    return None
+
+
+def get_llm_reasoning() -> str:
+    """Return the reasoning mode: ``default``, ``off``, ``low``, ``medium``, ``high`` or ``xhigh``.
+
+    Reads ``LLM_REASONING``. Unset, blank or unknown values mean ``default``
+    (send nothing, keep the provider default).
+    """
+    value = os.getenv(LLM_REASONING_ENV, "").strip()
+    if not value:
+        return REASONING_DEFAULT
+    canonical = normalize_llm_reasoning(value)
+    return canonical if canonical is not None else REASONING_DEFAULT
+
+
+def set_llm_reasoning(mode: str) -> None:
+    """Set the process-wide reasoning mode (Studio Settings / tests).
+
+    Writes the canonical value to ``LLM_REASONING``. Raises ``ValueError`` for unknown values.
+    """
+    canonical = normalize_llm_reasoning(mode)
+    if canonical is None:
+        raise ValueError(
+            f"Unknown reasoning mode {mode!r}; use one of {', '.join(REASONING_MODES)}."
+        )
+    os.environ[LLM_REASONING_ENV] = canonical
+
+
+def build_reasoning_extra_body() -> dict | None:
+    """``extra_body`` for the reasoning setting, or None when nothing should be sent.
+
+    Only OpenRouter gets it, and only when ``LLM_REASONING`` is not ``default``.
+    ``off`` maps to effort ``none``. Never contains provider routing or
+    ``require_parameters``.
+    """
+    if get_llm_provider() != PROVIDER_OPENROUTER:
+        return None
+    mode = get_llm_reasoning()
+    if mode == REASONING_DEFAULT:
+        return None
+    effort = "none" if mode == "off" else mode
+    return {"reasoning": {"effort": effort}}
+
+
+def _reasoning_request_kwargs() -> dict:
+    extra = build_reasoning_extra_body()
+    return {"extra_body": extra} if extra is not None else {}
+
+
+def _usage_detail(usage: object, details_name: str, field: str) -> int | None:
+    """Read ``usage.<details_name>.<field>`` safely (attribute or dict shapes)."""
+    if usage is None:
+        return None
+    details = usage.get(details_name) if isinstance(usage, dict) else getattr(usage, details_name, None)
+    if details is None:
+        return None
+    value = details.get(field) if isinstance(details, dict) else getattr(details, field, None)
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def usage_reasoning_tokens(usage: object) -> int | None:
+    """``usage.completion_tokens_details.reasoning_tokens`` or None."""
+    return _usage_detail(usage, "completion_tokens_details", "reasoning_tokens")
+
+
+def usage_cached_tokens(usage: object) -> int | None:
+    """``usage.prompt_tokens_details.cached_tokens`` or None."""
+    return _usage_detail(usage, "prompt_tokens_details", "cached_tokens")
+
+
 def local_force_json_mode() -> str | None:
     """
     Return the forced-JSON mode (back-compat name).
@@ -742,6 +840,7 @@ def get_structured_turn(
             messages=messages,
             temperature=temperature,
             response_format=response_format,
+            **_reasoning_request_kwargs(),
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
@@ -759,12 +858,16 @@ def get_structured_turn(
     prompt_tokens = getattr(usage, "prompt_tokens", None) if usage else None
     completion_tokens = getattr(usage, "completion_tokens", None) if usage else None
     total_tokens = getattr(usage, "total_tokens", None) if usage else None
+    reasoning_tokens = usage_reasoning_tokens(usage)
+    cached_tokens = usage_cached_tokens(usage)
 
     return LLMResponse(
         parsed=parsed,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         total_tokens=total_tokens,
+        reasoning_tokens=reasoning_tokens,
+        cached_tokens=cached_tokens,
         model=model,
         raw_response=content,
     )
@@ -786,6 +889,7 @@ def get_text_completion(
             model=model,
             messages=messages,
             temperature=temperature,
+            **_reasoning_request_kwargs(),
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
@@ -799,12 +903,16 @@ def get_text_completion(
     prompt_tokens = getattr(usage, "prompt_tokens", None) if usage else None
     completion_tokens = getattr(usage, "completion_tokens", None) if usage else None
     total_tokens = getattr(usage, "total_tokens", None) if usage else None
+    reasoning_tokens = usage_reasoning_tokens(usage)
+    cached_tokens = usage_cached_tokens(usage)
 
     return LLMResponse(
         parsed=text,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         total_tokens=total_tokens,
+        reasoning_tokens=reasoning_tokens,
+        cached_tokens=cached_tokens,
         model=model,
         raw_response=text,
     )

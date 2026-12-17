@@ -73,7 +73,10 @@ def _session():
 
 
 def _no_provider_filtering(call):
-    assert "extra_body" not in call
+    # A reasoning-only extra_body is allowed (LLM_REASONING); provider routing is not.
+    extra = call.get("extra_body")
+    if extra is not None:
+        assert set(extra) == {"reasoning"}
     assert "provider" not in call
     blob = json.dumps(call)
     assert "require_parameters" not in blob
