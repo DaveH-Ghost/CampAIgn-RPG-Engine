@@ -236,8 +236,20 @@ def test_render_includes_witnessed_events():
     module.record_turn(_speak_turn(2), _record_ctx(turn_number=2))
 
     text = module.render(_render_ctx())
-    assert "Before turn 2, you observed:" in text
+    assert "After turn 1, you observed:" in text
     assert "Goblin speaks." in text
+
+
+def test_salient_memory_text_is_stable_prefix_across_own_turns():
+    module = SalientTurnsModule(char_budget=4000)
+    module.record_turn(_move_turn(1), _record_ctx(turn_number=1))
+    module.record_observation(_witness("Goblin speaks."), _observe_ctx())
+    before = module.render(_render_ctx())
+    module.record_turn(_speak_turn(2), _record_ctx(turn_number=2))
+    after = module.render(_render_ctx())
+
+    assert "After turn 1, you observed:" in before
+    assert after.startswith(before)
 
 
 def test_create_module_salient_turns_with_budget():

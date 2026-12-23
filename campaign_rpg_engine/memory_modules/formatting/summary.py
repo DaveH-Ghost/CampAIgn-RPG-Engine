@@ -7,6 +7,8 @@ from campaign_rpg_engine.memory_modules.formatting.common import (
     format_own_turn,
     format_witnessed_events,
     join_lines,
+    previous_turn_number,
+    witness_heading,
 )
 from campaign_rpg_engine.turn_record import TurnRecord
 
@@ -23,7 +25,7 @@ def format_turns_batch_for_summary(
             lines.extend(
                 format_witnessed_events(
                     witnessed,
-                    f"Before turn {turn.turn_number}, you observed:",
+                    witness_heading(previous_turn_number(turns, index)),
                 )
             )
             lines.append("")

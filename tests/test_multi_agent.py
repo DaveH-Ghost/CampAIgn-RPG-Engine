@@ -5,7 +5,6 @@ Tests for V0.1 Section 3 multi-agent support (updated for V0.2 compound turns).
 """
 
 import pytest
-
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.area_edit import create_agent_from_args, edit_object_from_args
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
@@ -269,7 +268,8 @@ def test_edit_agent_rename_to_reserved_name_rejected():
 
 
 def test_llm_turn_flow_uses_active_agent(monkeypatch):
-    from campaign_rpg_engine import Session, get_compound_turn, load_profile
+    import campaign_rpg_engine as cre
+    from campaign_rpg_engine import Session, load_profile
     from campaign_rpg_engine.llm.types import LLMResponse
 
     session = Session.from_profile(load_profile("default_compound"))
@@ -281,15 +281,18 @@ def test_llm_turn_flow_uses_active_agent(monkeypatch):
             raw_response="{}",
         )
 
-    monkeypatch.setattr("campaign_rpg_engine.llm.client.get_compound_turn", fake_compound)
-    response = get_compound_turn(session.build_prompt())
+    # Patch the package attribute; a local `from … import get_compound_turn`
+    # would keep the pre-patch function object.
+    monkeypatch.setattr(cre, "get_compound_turn", fake_compound)
+    response = cre.get_compound_turn(session.build_prompt())
     result = session.run_compound_turn(response.parsed)
     assert result.ok
     assert session.get_active_agent() is active
 
 
 def test_llm_turn_after_switch_uses_switched_agent(monkeypatch):
-    from campaign_rpg_engine import Session, get_compound_turn, load_profile
+    import campaign_rpg_engine as cre
+    from campaign_rpg_engine import Session, load_profile
     from campaign_rpg_engine.llm.types import LLMResponse
 
     session = Session.from_profile(load_profile("default_compound"))
@@ -303,8 +306,10 @@ def test_llm_turn_after_switch_uses_switched_agent(monkeypatch):
             raw_response="{}",
         )
 
-    monkeypatch.setattr("campaign_rpg_engine.llm.client.get_compound_turn", fake_compound)
-    response = get_compound_turn(session.build_prompt())
+    # Patch the package attribute; a local `from … import get_compound_turn`
+    # would keep the pre-patch function object.
+    monkeypatch.setattr(cre, "get_compound_turn", fake_compound)
+    response = cre.get_compound_turn(session.build_prompt())
     result = session.run_compound_turn(response.parsed)
     assert result.ok
     assert result.agent is goblin

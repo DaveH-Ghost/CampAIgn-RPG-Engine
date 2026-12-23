@@ -53,10 +53,12 @@ from campaign_rpg_engine.llm.client import (
     get_llm_force_json,
     get_llm_provider,
     get_llm_reasoning,
+    get_llm_session_id,
     is_concurrency_limit_error,
     set_concurrent_llm_calls,
     set_llm_force_json,
     set_llm_reasoning,
+    set_llm_session_id,
 )
 from campaign_rpg_engine.llm.prompt_context import PromptContext, build_prompt_context
 from campaign_rpg_engine.llm.prompt_messages import PromptMessages
@@ -281,6 +283,7 @@ __all__ = [
     "get_llm_force_json",
     "get_llm_provider",
     "get_llm_reasoning",
+    "get_llm_session_id",
     "get_max_input_tokens",
     "handler_catalog_entry",
     "interact_template_var_help",
@@ -317,6 +320,7 @@ __all__ = [
     "set_concurrent_llm_calls",
     "set_llm_force_json",
     "set_llm_reasoning",
+    "set_llm_session_id",
     "unregister_event_listeners",
     "validate_area_template",
     "render_prompt_messages",

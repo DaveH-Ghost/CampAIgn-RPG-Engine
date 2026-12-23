@@ -16,9 +16,11 @@ from campaign_rpg_engine.memory_modules.formatting import (
     format_witnessed_events,
     join_lines,
     join_step_results,
+    previous_turn_number,
     select_salient_steps,
     should_include_reasoning,
     step_salience,
+    witness_heading,
 )
 from campaign_rpg_engine.memory_modules.serialization import (
     deserialize_turn_list,
@@ -59,7 +61,12 @@ class _RenderBlock:
     text: str
     salience: int
     in_recency_floor: bool
+    # Own turn the block belongs to (a witness group belongs to the turn after it);
+    # pending observations use PENDING_BLOCK_TURN so they sort after every turn.
+    turn_number: int = 0
 
+
+PENDING_BLOCK_TURN = 10**12
 
 # Public alias so other modules (e.g. affinity_2) can reuse budgeted rendering.
 RenderBlock = _RenderBlock
@@ -93,11 +100,12 @@ def build_render_blocks(
                     text=join_lines(
                         format_witnessed_events(
                             witnessed,
-                            f"Before turn {turn.turn_number}, you observed:",
+                            witness_heading(previous_turn_number(turns, index)),
                         )
                     ),
                     salience=WITNESS_SALIENCE,
                     in_recency_floor=in_recency_floor,
+                    turn_number=turn.turn_number,
                 )
             )
             order += 1
@@ -123,21 +131,20 @@ def build_render_blocks(
                 ),
                 salience=block_salience,
                 in_recency_floor=in_recency_floor,
+                turn_number=turn.turn_number,
             )
         )
         order += 1
 
     if pending:
-        if turns:
-            heading = f"Since turn {turns[-1].turn_number}, you observed:"
-        else:
-            heading = "You observed:"
+        heading = witness_heading(turns[-1].turn_number if turns else None)
         blocks.append(
             _RenderBlock(
                 order=order,
                 text=join_lines(format_witnessed_events(pending, heading)),
                 salience=WITNESS_SALIENCE,
                 in_recency_floor=True,
+                turn_number=PENDING_BLOCK_TURN,
             )
         )
     return blocks
@@ -192,6 +199,13 @@ def select_blocks_for_budget(
         try_add(block)
 
     return selected
+
+
+def blocks_text_cost(blocks: list[_RenderBlock]) -> int:
+    """Characters the blocks take when joined (blank line between blocks)."""
+    if not blocks:
+        return 0
+    return sum(len(block.text) for block in blocks) + 2 * (len(blocks) - 1)
 
 
 def render_selected_blocks(blocks: list[_RenderBlock], selected: list[_RenderBlock]) -> str:

@@ -26,6 +26,17 @@ MIN_WINDOW = 1
 MAX_WINDOW = 100
 
 
+def trim_target(window: int) -> int:
+    """How many turns to keep after a trim: about two thirds of *window* (at least 1).
+
+    Memory trims in batches instead of dropping the oldest turn every turn, so
+    the start of the memory text (and the provider's prompt cache) stays the same
+    for several turns in a row. With window 10 it keeps 7, so it trims every 4th
+    turn and the prompt never shows more than *window* turns.
+    """
+    return max(1, window - window // 3)
+
+
 def validate_window(value: int) -> None:
     if value < MIN_WINDOW or value > MAX_WINDOW:
         raise ValueError(
@@ -36,8 +47,9 @@ def validate_window(value: int) -> None:
 @dataclass
 class RecentTurnsModule:
     """
-    Keep the last ``window`` own turns and witnessed other-agent actions
-    between those turns.
+    Keep up to the last ``window`` own turns and witnessed other-agent actions
+    between those turns. When the window overflows it trims back to
+    :func:`trim_target` turns in one go (cache-friendly; see that function).
     """
 
     module_id: str = "recent_turns"
@@ -57,9 +69,10 @@ class RecentTurnsModule:
         self._pending.clear()
         self._turns.append(record)
         self._total_turns += 1
-        while len(self._turns) > self.window:
-            self._turns.pop(0)
-            self._witnessed_before.pop(0)
+        if len(self._turns) > self.window:
+            drop = len(self._turns) - trim_target(self.window)
+            del self._turns[:drop]
+            del self._witnessed_before[:drop]
 
     def record_observation(self, event: WitnessedEvent, ctx: MemoryObserveContext) -> None:
         del ctx
@@ -77,7 +90,7 @@ class RecentTurnsModule:
 
     @property
     def stored_turns(self) -> list[TurnRecord]:
-        """Last ``window`` own turns kept verbatim in the prompt detail buffer."""
+        """Own turns kept verbatim in the prompt detail buffer (at most ``window``)."""
         return list(self._turns)
 
     def export_state(self) -> dict:

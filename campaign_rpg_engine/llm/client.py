@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import threading
+import uuid
 from collections import OrderedDict
 from typing import TypeVar
 
@@ -461,9 +462,54 @@ def build_reasoning_extra_body() -> dict | None:
     return {"reasoning": {"effort": effort}}
 
 
-def _reasoning_request_kwargs() -> dict:
+# OpenRouter sticky routing: requests that share an ``x-session-id`` header go to
+# the same provider while it stays up, so that provider's prompt cache is reused.
+# Without it OpenRouter keys stickiness on the first system + first user message,
+# and the user message (memory, vision) changes every turn, so it never sticks.
+# This does not filter providers or turn off fallbacks (``provider.order`` would
+# also disable stickiness, so it is never sent). One id per process by default;
+# hosts may call ``set_llm_session_id`` (e.g. per game) or pass "" to send none.
+OPENROUTER_SESSION_HEADER = "x-session-id"
+_OPENROUTER_SESSION_ID_MAX = 256
+_llm_session_id: str | None = None
+
+
+def get_llm_session_id() -> str:
+    """Return the OpenRouter session id (created on first use; "" means send none)."""
+    global _llm_session_id
+    if _llm_session_id is None:
+        _llm_session_id = f"campaign-{uuid.uuid4().hex}"
+    return _llm_session_id
+
+
+def set_llm_session_id(session_id: str | None) -> None:
+    """Set the OpenRouter session id. None makes a new random id; "" sends none."""
+    global _llm_session_id
+    if session_id is None:
+        _llm_session_id = f"campaign-{uuid.uuid4().hex}"
+    else:
+        _llm_session_id = str(session_id).strip()[:_OPENROUTER_SESSION_ID_MAX]
+
+
+def build_openrouter_session_headers() -> dict | None:
+    """``extra_headers`` with the session id, OpenRouter only; None otherwise."""
+    if get_llm_provider() != PROVIDER_OPENROUTER:
+        return None
+    session_id = get_llm_session_id()
+    if not session_id:
+        return None
+    return {OPENROUTER_SESSION_HEADER: session_id}
+
+
+def _openrouter_request_kwargs() -> dict:
+    kwargs: dict = {}
     extra = build_reasoning_extra_body()
-    return {"extra_body": extra} if extra is not None else {}
+    if extra is not None:
+        kwargs["extra_body"] = extra
+    headers = build_openrouter_session_headers()
+    if headers is not None:
+        kwargs["extra_headers"] = headers
+    return kwargs
 
 
 def _usage_detail(usage: object, details_name: str, field: str) -> int | None:
@@ -840,7 +886,7 @@ def get_structured_turn(
             messages=messages,
             temperature=temperature,
             response_format=response_format,
-            **_reasoning_request_kwargs(),
+            **_openrouter_request_kwargs(),
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
@@ -889,7 +935,7 @@ def get_text_completion(
             model=model,
             messages=messages,
             temperature=temperature,
-            **_reasoning_request_kwargs(),
+            **_openrouter_request_kwargs(),
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)

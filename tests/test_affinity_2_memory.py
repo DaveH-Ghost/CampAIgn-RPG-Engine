@@ -240,6 +240,54 @@ def test_detail_buffer_large_budget_keeps_everything():
     assert all(f"Line {n}" in text for n in range(1, 6))
 
 
+def test_detail_buffer_trims_in_batches_so_memory_start_is_stable():
+    """The cut point only moves when the budget is exceeded, then cuts to ~2/3."""
+    calls = _Calls()
+    mod = _module(calls, summary_interval=50, char_budget=1200)
+    area, hero = _area_with()
+    starts: list[str] = []
+    for n in range(1, 41):
+        mod.record_turn(_turn(n, content=f"Line {n} " + "x" * 80), _ctx(n, nearby=()))
+        text = mod.render(MemoryRenderContext(agent=hero, area=area))
+        assert len(text) <= 1200 + len(OMISSION_LINE) + 2
+        assert f"Line {n} " in text  # newest always kept
+        starts.append(text[:60])
+    changes = sum(1 for a, b in zip(starts, starts[1:]) if a != b)
+    # Old behavior changed the start every turn once full (~30 changes here).
+    assert 1 <= changes <= 12
+
+
+def test_detail_cut_point_survives_export_restore():
+    calls = _Calls()
+    mod = _module(calls, summary_interval=50, char_budget=800)
+    for n in range(1, 16):
+        mod.record_turn(_turn(n, content=f"Line {n} " + "x" * 80), _ctx(n, nearby=()))
+    area, hero = _area_with()
+    before = mod.render(MemoryRenderContext(agent=hero, area=area))
+    restored = _module(_Calls(), summary_interval=50, char_budget=800)
+    restored.restore_state(mod.export_state())
+    assert restored.render(MemoryRenderContext(agent=hero, area=area)) == before
+
+
+def test_relationships_render_after_turn_detail():
+    """Relationships depend on who is present, so they go last (cache-friendly)."""
+    calls = _Calls()
+    mod = _module(calls, summary_interval=50)
+    mod._summary = "Old news."
+    mod._affinities = {"npc": {"name": "Mira", "score": 2, "summary": ""}}
+    mod.record_turn(_turn(1, content="Hello."), _ctx(1))
+    area, hero = _area_with(("npc", "Mira"))
+    with_mira = mod.render(MemoryRenderContext(agent=hero, area=area))
+    assert with_mira.index("Summary:") < with_mira.index("Turn 1") < with_mira.index(
+        "Relationships:"
+    )
+    area_alone, hero_alone = _area_with()
+    alone = mod.render(MemoryRenderContext(agent=hero_alone, area=area_alone))
+    assert "Relationships:" not in alone
+    # Mira leaving only changes the end of memory.
+    assert with_mira.startswith(alone)
+
+
 # --- 3. interaction-gated candidates / 5. skip Call B ------------------------
 
 

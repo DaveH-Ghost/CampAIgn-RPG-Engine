@@ -291,7 +291,7 @@ def test_build_compound_prompt_look_rule_and_filtered_targets():
     assert "look: entity id with [?] in passive vision" in prompt
     assert "Passive Vision:" in prompt
     assert "interact: action" in prompt
-    assert PASSIVE_VISION_LOOK_RULE in prompt
+    assert PASSIVE_VISION_LOOK_RULE not in prompt
     assert "Ceramic Ball (obj_ball_01)" in prompt
     assert "  - kick (range 1)" in prompt
 

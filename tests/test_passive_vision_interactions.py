@@ -24,8 +24,8 @@ def test_passive_vision_includes_look_rule():
     area = create_initial_area()
     agent = area.get_agent()
     vision = build_passive_vision(agent, area)
-    assert PASSIVE_VISION_LOOK_RULE in vision
-    # [far] is explained once, in the static compound rules (2.0).
+    # [?] and [far] are explained once, in the static compound rules (2.0).
+    assert PASSIVE_VISION_LOOK_RULE not in vision
     assert PASSIVE_VISION_FAR_RULE not in vision
 
 
@@ -119,6 +119,7 @@ def test_compound_prompt_shows_interactions_in_passive_vision():
 
     prompt = build_compound_prompt(agent, area)
 
-    assert PASSIVE_VISION_LOOK_RULE in prompt
+    assert PASSIVE_VISION_LOOK_RULE not in prompt
+    assert "look: entity id with [?] in passive vision" in prompt
     assert "  - kick (range 1)" in prompt
     assert "You can look at:" not in prompt

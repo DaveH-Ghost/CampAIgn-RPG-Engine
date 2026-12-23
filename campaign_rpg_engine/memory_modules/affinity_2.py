@@ -7,8 +7,11 @@ affinity deltas) with these changes:
    non-empty relationship summary (present in the area or mentioned in memory).
    Strangers get no "don't really have much of an opinion" filler; a score-0
    agent with a summary renders as "Neutral toward NAME (0): summary".
-2. The verbatim detail buffer is capped by ``char_budget`` (newest blocks first,
-   older turns step-trimmed) using the salient_turns block helpers.
+2. The verbatim detail buffer is capped by ``char_budget`` using the salient_turns
+   block helpers (older turns step-trimmed). It trims in batches: once the shown
+   detail passes ``char_budget`` the oldest turns are cut until it fits in about
+   two thirds of it, and the cut point then stays put until the budget is hit
+   again, so the start of memory (and the prompt cache) is stable between trims.
 3. Call B candidates are every agent who acted in the window (any witnessed
    event, structured ``actor_id``), every agent the owner targeted (structured
    step ``target``), and every known agent named in the window. The model decides
@@ -18,7 +21,10 @@ affinity deltas) with these changes:
    of fully replaced, within ``relationship_summary_max_chars``.
 5. When no candidate interacted in the window, Call B is skipped entirely; the
    rolling summary (Call A) still runs.
-6. ``render()`` is read-only. Directory updates happen in record/observe paths and
+6. Rendered order is Summary, turn detail, then Relationships. Relationship lines
+   depend on who is present or mentioned, so they go last where a change only
+   affects the end of memory (cache-friendly).
+7. ``render()`` is read-only. Directory updates happen in record/observe paths and
    all state access is serialized with a re-entrant lock so background
    consolidation cannot race the prompt render.
 """
@@ -52,9 +58,9 @@ from campaign_rpg_engine.memory_modules.formatting import (
 )
 from campaign_rpg_engine.memory_modules.salient_turns import (
     DEFAULT_RECENCY_FLOOR,
+    blocks_text_cost,
     build_render_blocks,
     render_selected_blocks,
-    select_blocks_for_budget,
     validate_char_budget,
 )
 from campaign_rpg_engine.turn_record import TurnRecord
@@ -88,6 +94,8 @@ class Affinity2Module(AffinityModule):
     char_budget: int = AFFINITY2_DEFAULT_CHAR_BUDGET
     recency_floor: int = DEFAULT_RECENCY_FLOOR
     _owner_name: str = field(default="", repr=False)
+    # Oldest own turn number shown in the detail buffer (batch trim cut point).
+    _detail_start_turn: int = field(default=0, repr=False)
     _state_lock: Any = field(default_factory=threading.RLock, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -112,6 +120,7 @@ class Affinity2Module(AffinityModule):
                 self._owner_name = ctx.agent_name
             self._remember_agents(ctx.nearby_agents)
             self._ingest_own_turn(record)
+            self._refresh_detail_start()
             if self._should_summarize():
                 snapshot = self._build_consolidation_snapshot(
                     ctx.agent_name or ctx.agent_id,
@@ -128,6 +137,7 @@ class Affinity2Module(AffinityModule):
     def record_observation(self, event: WitnessedEvent, ctx: MemoryObserveContext) -> None:
         with self._state_lock:
             super().record_observation(event, ctx)
+            self._refresh_detail_start()
 
     def _apply_affinity_consolidation(self, result: Any, snapshot: ConsolidationSnapshot) -> None:
         with self._state_lock:
@@ -205,19 +215,18 @@ class Affinity2Module(AffinityModule):
             relationship_lines = self._relationship_lines(ctx)
             summary = self._summary
 
-        lines: list[str] = []
-        if relationship_lines:
-            lines.append("Relationships:")
-            lines.extend(relationship_lines)
-            if summary or detail_text:
-                lines.append("")
+        sections: list[list[str]] = []
         if summary:
-            lines.append("Summary:")
-            lines.append(summary)
-            if detail_text:
-                lines.append("")
+            sections.append(["Summary:", summary])
         if detail_text:
-            lines.append(detail_text)
+            sections.append([detail_text])
+        if relationship_lines:
+            sections.append(["Relationships:", *relationship_lines])
+        lines: list[str] = []
+        for section in sections:
+            if lines:
+                lines.append("")
+            lines.extend(section)
         if not lines:
             return ""
         return join_lines(lines)
@@ -231,8 +240,35 @@ class Affinity2Module(AffinityModule):
         )
         if not blocks:
             return ""
-        selected = select_blocks_for_budget(blocks, self.char_budget, newest_first=True)
-        return render_selected_blocks(blocks, selected)
+        return render_selected_blocks(blocks, self._shown_blocks(blocks, self._detail_start_turn))
+
+    @staticmethod
+    def _shown_blocks(blocks: list, start_turn: int) -> list:
+        shown = [block for block in blocks if block.turn_number >= start_turn]
+        return shown or blocks[-1:]
+
+    def _refresh_detail_start(self) -> None:
+        """Move the detail cut point forward only when the budget is exceeded.
+
+        Called from the record paths (under the state lock), never from render.
+        """
+        blocks = build_render_blocks(
+            self._turns,
+            self._witnessed_before,
+            self._pending,
+            recency_floor=self.recency_floor,
+        )
+        start = self._detail_start_turn
+        if blocks_text_cost(self._shown_blocks(blocks, start)) <= self.char_budget:
+            return
+        target = max(1, self.char_budget * 2 // 3)
+        for turn in self._turns:
+            if turn.turn_number <= start:
+                continue
+            start = turn.turn_number
+            if blocks_text_cost(self._shown_blocks(blocks, start)) <= target:
+                break
+        self._detail_start_turn = start
 
     def _relationship_lines(self, ctx: MemoryRenderContext) -> list[str]:
         area_names = {other.id: other.name for other in ctx.area.agents if other.id != ctx.agent.id}
@@ -276,6 +312,7 @@ class Affinity2Module(AffinityModule):
             data["char_budget"] = self.char_budget
             data["recency_floor"] = self.recency_floor
             data["owner_name"] = self._owner_name
+            data["detail_start_turn"] = self._detail_start_turn
             return copy.deepcopy(data)
 
     def restore_state(self, data: dict) -> None:
@@ -288,3 +325,5 @@ class Affinity2Module(AffinityModule):
             if "recency_floor" in data:
                 self.recency_floor = max(1, int(data["recency_floor"]))
             self._owner_name = str(data.get("owner_name") or "")
+            self._detail_start_turn = int(data.get("detail_start_turn") or 0)
+            self._refresh_detail_start()

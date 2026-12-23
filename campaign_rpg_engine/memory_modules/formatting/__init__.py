@@ -12,7 +12,9 @@ from campaign_rpg_engine.memory_modules.formatting.common import (
     is_reserved_mention_name,
     join_lines,
     join_step_results,
+    previous_turn_number,
     should_include_reasoning,
+    witness_heading,
 )
 from campaign_rpg_engine.memory_modules.formatting.salient import (
     STEP_SALIENCE,
@@ -35,7 +37,9 @@ __all__ = [
     "is_reserved_mention_name",
     "join_lines",
     "join_step_results",
+    "previous_turn_number",
     "select_salient_steps",
     "should_include_reasoning",
     "step_salience",
+    "witness_heading",
 ]

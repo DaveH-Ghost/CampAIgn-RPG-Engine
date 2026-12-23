@@ -1,12 +1,13 @@
 """Tests for pluggable memory modules (recent_turns default)."""
 
+import pytest
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.area_edit import create_agent_from_args
 from campaign_rpg_engine.llm.prompt import build_compound_prompt
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 from campaign_rpg_engine.memory import Memory, TurnRecord, TurnStep
 from campaign_rpg_engine.memory_modules.base import WitnessedEvent
-from campaign_rpg_engine.memory_modules.recent_turns import RecentTurnsModule
+from campaign_rpg_engine.memory_modules.recent_turns import RecentTurnsModule, trim_target
 from campaign_rpg_engine.simulation import next_turn_number_for_agent, run_compound_turn
 
 
@@ -63,14 +64,36 @@ def test_reasoning_drops_after_third_newest_turn():
 
 def test_recent_turns_window_caps_at_ten():
     module = RecentTurnsModule(window=10)
-    for i in range(1, 13):
+    for i in range(1, 11):
         module.record_turn(_turn(i, reasoning=f"t{i}"), _record_ctx("agent_01", i))
-    assert module.total_turns == 12
     assert len(module.stored_turns) == 10
-    assert module.stored_turns[0].turn_number == 3
+    assert module.stored_turns[0].turn_number == 1
+    # Turn 11 overflows the window: trim back to 7 in one go (turns 5-11).
+    module.record_turn(_turn(11, reasoning="t11"), _record_ctx("agent_01", 11))
+    module.record_turn(_turn(12, reasoning="t12"), _record_ctx("agent_01", 12))
+    assert module.total_turns == 12
+    assert len(module.stored_turns) == 8
+    assert module.stored_turns[0].turn_number == 5
     rendered = module.render(_render_ctx())
-    assert "Turn 3:" in rendered
-    assert "Turn 1:" not in rendered
+    assert "Turn 5:" in rendered
+    assert "Turn 4:" not in rendered
+
+
+@pytest.mark.parametrize(("window", "kept"), [(1, 1), (2, 2), (3, 2), (10, 7), (15, 10)])
+def test_trim_target(window, kept):
+    assert trim_target(window) == kept
+
+
+def test_recent_turns_trims_in_batches_so_memory_start_is_stable():
+    """The start of memory only changes on trim turns (every 4th with window 10)."""
+    module = RecentTurnsModule(window=10)
+    starts = []
+    for i in range(1, 31):
+        module.record_turn(_turn(i, reasoning=f"t{i}"), _record_ctx("agent_01", i))
+        assert len(module.stored_turns) <= 10
+        starts.append(module.stored_turns[0].turn_number)
+    changes = sum(1 for a, b in zip(starts, starts[1:]) if a != b)
+    assert changes == 5  # trims at turns 11, 15, 19, 23, 27
 
 
 def test_witnessed_events_show_before_next_own_turn():
@@ -80,9 +103,9 @@ def test_witnessed_events_show_before_next_own_turn():
     module.record_turn(_turn(2), _record_ctx("agent_01", 2))
 
     text = module.render(_render_ctx())
-    assert "Before turn 2, you observed:" in text
+    assert "After turn 1, you observed:" in text
     assert "Goblin says hi." in text
-    assert text.index("Before turn 2") < text.index("Turn 2:")
+    assert text.index("After turn 1") < text.index("Turn 2:")
 
 
 def test_pending_witnesses_show_since_last_turn():
@@ -91,8 +114,27 @@ def test_pending_witnesses_show_since_last_turn():
     module.record_observation(_witness_event("Goblin waves."), _observe_ctx("agent_01"))
 
     text = module.render(_render_ctx())
-    assert "Since turn 1, you observed:" in text
+    assert "After turn 1, you observed:" in text
     assert "Goblin waves." in text
+
+
+def test_memory_text_is_stable_prefix_across_own_turns():
+    """Pending witness heading must not be relabeled once the next turn is stored
+    (keeps prompt prefix caching working through the memory section)."""
+    module = RecentTurnsModule()
+    module.record_observation(_witness_event("Goblin enters."), _observe_ctx("agent_01"))
+    before_first = module.render(_render_ctx())
+    module.record_turn(_turn(1), _record_ctx("agent_01", 1))
+    module.record_observation(_witness_event("Goblin waves."), _observe_ctx("agent_01"))
+    before_second = module.render(_render_ctx())
+    module.record_turn(_turn(2), _record_ctx("agent_01", 2))
+    after_second = module.render(_render_ctx())
+
+    assert before_first.startswith("You observed:")
+    assert before_second.startswith(before_first)
+    assert after_second.startswith(before_second)
+    assert "Since turn" not in after_second
+    assert "Before turn" not in after_second
 
 
 def test_prompt_uses_memory_section():
@@ -136,7 +178,7 @@ def test_multi_agent_witness_ingested_into_observer_memory():
 
     memory_text = explorer.memory.render_prompt_block(explorer, area)
     assert 'Goblin says: "Hi back."' in memory_text
-    assert "Since turn 1, you observed:" in memory_text
+    assert "After turn 1, you observed:" in memory_text
 
 
 def test_actor_does_not_witness_own_action():
@@ -149,7 +191,7 @@ def test_actor_does_not_witness_own_action():
         turn_number=1,
     )
     memory_text = agent.memory.render_prompt_block(agent, area)
-    assert "Since turn" not in memory_text
+    assert "After turn" not in memory_text
     assert 'Explorer says: "Alone."' not in memory_text.split("Turn 1:")[0]
 
 
@@ -164,7 +206,7 @@ def test_turn_count_uses_total_not_window_size():
             turn_number=i,
         )
     assert agent.memory.turn_count == 11
-    assert len(agent.memory.turns) == 10
+    assert len(agent.memory.turns) == 7  # window 10 overflowed at turn 11 -> trimmed to 7
     assert next_turn_number_for_agent(agent) == 12
 
 
@@ -305,3 +347,19 @@ def test_agents_list_shows_memory_module():
 def test_default_memory_module_is_recent_turns():
     memory = Memory()
     assert memory.module_id == "recent_turns"
+
+
+def test_witness_line_skips_position_already_in_text():
+    from campaign_rpg_engine.memory_modules.formatting import format_witnessed_events
+
+    def ev(text):
+        return WitnessedEvent(
+            session_turn=1, actor_id="agent_g", actor_name="Grixa", text=text,
+            actor_position=(4, 0),
+        )
+
+    lines = format_witnessed_events(
+        [ev("Grixa moves to (4, 0)."), ev('Grixa says: "Hi"')], "You observed:"
+    )
+    assert lines[1] == "  - Grixa moves to (4, 0)."
+    assert lines[2] == '  - Grixa says: "Hi" (Grixa at (4, 0))'

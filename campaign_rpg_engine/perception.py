@@ -105,7 +105,7 @@ def build_passive_vision(
     """
     Build the passive vision block for the given agent.
 
-    Includes look guidance, per-object interaction hints (indented), and agents.
+    Includes per-object interaction hints (indented), and agents.
     Interactions list all enabled interact actions on visible objects. Actions
     not reachable this turn (even after spending full ``move_speed``) are tagged
     ``[far]``.
@@ -114,9 +114,9 @@ def build_passive_vision(
     lines: list[str] = []
     if include_you_are_at:
         lines.append(f"You are at {agent.position}.")
-    lines.append(PASSIVE_VISION_LOOK_RULE)
-    # [far] is explained once, in the static compound rules (system message);
-    # PASSIVE_VISION_FAR_RULE is kept for API compatibility only.
+    # [?] and [far] are explained once, in the static compound rules (system
+    # message), so this per-turn block stays short. PASSIVE_VISION_LOOK_RULE and
+    # PASSIVE_VISION_FAR_RULE are kept for API compatibility only.
 
     memory = agent.memory
 

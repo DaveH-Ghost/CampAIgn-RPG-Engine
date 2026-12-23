@@ -37,6 +37,27 @@ def format_own_turn(
     return lines
 
 
+def witness_heading(previous_turn_number: int | None) -> str:
+    """Heading for events witnessed after the agent's own turn ``previous_turn_number``.
+
+    The heading names the turn the events came *after*, so it is identical while
+    the events are pending and once the agent's next turn is stored. (The old
+    "Since turn N" -> "Before turn N+1" relabel changed the memory text every
+    turn and broke prompt prefix caching mid-memory.) Events from before the
+    agent's first turn use a plain "You observed:".
+    """
+    if previous_turn_number is None or previous_turn_number < 1:
+        return "You observed:"
+    return f"After turn {previous_turn_number}, you observed:"
+
+
+def previous_turn_number(turns: list[TurnRecord], index: int) -> int:
+    """Own turn number just before ``turns[index]`` (per-agent numbers are sequential)."""
+    if index > 0:
+        return turns[index - 1].turn_number
+    return turns[index].turn_number - 1
+
+
 def format_witnessed_events(events: list[WitnessedEvent], heading: str) -> list[str]:
     if not events:
         return []
@@ -45,8 +66,12 @@ def format_witnessed_events(events: list[WitnessedEvent], heading: str) -> list[
         if event.actor_id == AREA_EVENT_ACTOR_ID:
             lines.append(f"  - {event.text}")
         else:
-            pos = f"at {event.actor_position}"
-            lines.append(f"  - {event.text} ({event.actor_name} {pos})")
+            position = str(event.actor_position)
+            if position in (event.text or ""):
+                # e.g. "Grixa moves to (4, 0)." already says where they ended up.
+                lines.append(f"  - {event.text}")
+            else:
+                lines.append(f"  - {event.text} ({event.actor_name} at {position})")
     return lines
 
 
@@ -67,7 +92,7 @@ def format_stored_turns_block(
             lines.extend(
                 format_witnessed_events(
                     witnessed,
-                    f"Before turn {turn.turn_number}, you observed:",
+                    witness_heading(previous_turn_number(turns, index)),
                 )
             )
             lines.append("")
@@ -80,7 +105,7 @@ def format_stored_turns_block(
         lines.append("")
 
     if pending:
-        heading = f"Since turn {turns[-1].turn_number}, you observed:" if turns else "You observed:"
+        heading = witness_heading(turns[-1].turn_number if turns else None)
         lines.extend(format_witnessed_events(pending, heading))
 
     return lines
@@ -93,7 +118,7 @@ def join_lines(lines: list[str]) -> str:
 # Display names that collide with memory batch headings / second-person results
 # ("Turn 3:", "Reasoning:", "You said:…"). Skip these for mention matching.
 RESERVED_MENTION_NAMES = frozenset(
-    {"you", "turn", "before", "reasoning", "result", "observed", "since"}
+    {"you", "turn", "before", "after", "reasoning", "result", "observed", "since"}
 )
 
 
@@ -112,7 +137,7 @@ def corpus_for_name_matching(
     Text where agent name mentions are searched.
 
     Uses turn bodies and witness event text only — not render headings like
-    ``Turn N:`` / ``Reasoning:`` / ``Before turn…`` that would false-match.
+    ``Turn N:`` / ``Reasoning:`` / ``After turn…`` that would false-match.
     """
     parts: list[str] = []
     for index, turn in enumerate(turns):

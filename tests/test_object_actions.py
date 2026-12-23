@@ -93,7 +93,7 @@ def test_kick_appears_in_action_prompt_when_adjacent():
     explorer.position = (2, 3)
 
     prompt = build_compound_prompt(explorer, area)
-    assert PASSIVE_VISION_LOOK_RULE in prompt
+    assert PASSIVE_VISION_LOOK_RULE not in prompt  # [?] is explained in the system rules
     assert "  - kick (range 1)" in prompt
     assert "Object interactions available this turn:" not in prompt
 
