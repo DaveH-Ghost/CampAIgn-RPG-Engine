@@ -1,4 +1,3 @@
-
 """LLM_REASONING setting (OpenRouter reasoning effort) and usage detail capture."""
 
 import json
@@ -167,7 +166,7 @@ def test_usage_details_captured_from_attributes(env):
         prompt_tokens_details=SimpleNamespace(cached_tokens=640),
         completion_tokens_details=SimpleNamespace(reasoning_tokens=2300),
     )
-    calls = _calls(env, usage)
+    _calls(env, usage)
     resp = get_structured_turn("prompt", AgentCompoundTurn)
     assert (resp.prompt_tokens, resp.completion_tokens, resp.total_tokens) == (1000, 2500, 3500)
     assert resp.cached_tokens == 640
@@ -212,7 +211,7 @@ def test_usage_details_captured_from_dicts(env):
     ],
 )
 def test_usage_details_missing_are_none(env, usage):
-    calls = _calls(env, usage)
+    _calls(env, usage)
     resp = get_structured_turn("prompt", AgentCompoundTurn)
     assert resp.reasoning_tokens is None
     assert resp.cached_tokens is None
@@ -229,7 +228,7 @@ def test_usage_zero_details_stay_zero(env):
         prompt_tokens_details=SimpleNamespace(cached_tokens=0),
         completion_tokens_details=SimpleNamespace(reasoning_tokens=0),
     )
-    calls = _calls(env, usage)
+    _calls(env, usage)
     resp = get_structured_turn("prompt", AgentCompoundTurn)
     assert resp.cached_tokens == 0
     assert resp.reasoning_tokens == 0

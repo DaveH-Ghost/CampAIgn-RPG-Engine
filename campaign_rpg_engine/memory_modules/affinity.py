@@ -275,7 +275,9 @@ class AffinityModule(RollingSummaryModule):
         self._add_mentioned_agent_ids(ids, mention_text)
         # Anyone same-area on any turn since the last successful consolidation.
         ids.update(
-            agent_id for agent_id in self._window_nearby_ids if _is_trackable_affinity_actor(agent_id)
+            agent_id
+            for agent_id in self._window_nearby_ids
+            if _is_trackable_affinity_actor(agent_id)
         )
         return self._candidates_from_ids(ids)
 
@@ -393,11 +395,7 @@ class AffinityModule(RollingSummaryModule):
                 }
         directory = data.get("directory") or {}
         self._directory = (
-            {
-                str(k): str(v)
-                for k, v in directory.items()
-                if _is_trackable_affinity_actor(str(k))
-            }
+            {str(k): str(v) for k, v in directory.items() if _is_trackable_affinity_actor(str(k))}
             if isinstance(directory, dict)
             else {}
         )

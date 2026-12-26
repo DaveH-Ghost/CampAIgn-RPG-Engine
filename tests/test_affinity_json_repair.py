@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from campaign_rpg_engine.llm.affinity_update import (
     _extract_json_array,
     parse_and_validate_affinity_updates,

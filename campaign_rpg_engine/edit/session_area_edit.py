@@ -230,9 +230,7 @@ def delete_area_by_id(session: Session, area_id: str) -> AreaMutationResult:
 
     area = session.areas[cleaned]
     agents_elsewhere = sum(
-        len(other.agents)
-        for other_id, other in session.areas.items()
-        if other_id != cleaned
+        len(other.agents) for other_id, other in session.areas.items() if other_id != cleaned
     )
     if area.agents and agents_elsewhere == 0:
         return AreaMutationResult(

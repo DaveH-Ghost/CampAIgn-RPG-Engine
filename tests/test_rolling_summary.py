@@ -369,9 +369,7 @@ def test_failed_retry_raises_when_still_failing():
 
 def test_failed_retry_marks_concurrency_limit():
     def always_fail(**kwargs):
-        raise RuntimeError(
-            "Error code: 429 - Concurrency limit exceeded. Your plan limit: 4 units"
-        )
+        raise RuntimeError("Error code: 429 - Concurrency limit exceeded. Your plan limit: 4 units")
 
     module = _module(summary_interval=2, _summary_generator=always_fail)
     _fill_turns(module, 2)
@@ -556,11 +554,10 @@ def test_concurrent_disabled_forces_sync_consolidation_even_if_background_true()
         module = RollingSummaryModule(
             summary_interval=2,
             background_consolidation=True,
-            _summary_generator=_blocking_summary_generator(
-                started, release, "Forced sync summary"
-            ),
+            _summary_generator=_blocking_summary_generator(started, release, "Forced sync summary"),
         )
         module.record_turn(_speak_turn(1), _record_ctx(turn_number=1))
+
         # Without concurrent calls, consolidation must finish inside record_turn.
         # Release the blocker from another thread if the sync path waits on it.
         def _release_soon():

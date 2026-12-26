@@ -9,7 +9,7 @@ from campaign_rpg_engine.session_persistence import (
 
 def _vision(session: Session) -> str:
     prompt = session.build_prompt()
-    return prompt[prompt.index("Passive Vision:"):]
+    return prompt[prompt.index("Passive Vision:") :]
 
 
 def test_fresh_session_defaults_to_relative_ft5():

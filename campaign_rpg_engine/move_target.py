@@ -265,8 +265,7 @@ def format_move_instructions(
             )
         )
         lines.append(
-            "If the target is farther than that, you walk toward it as far as your "
-            "speed allows."
+            "If the target is farther than that, you walk toward it as far as your speed allows."
         )
     return "\n".join(lines)
 

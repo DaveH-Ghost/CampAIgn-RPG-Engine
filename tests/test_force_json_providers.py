@@ -1,4 +1,3 @@
-
 """Provider-agnostic LLM_FORCE_JSON: OpenRouter wrapped strict schema, alias precedence."""
 
 import json

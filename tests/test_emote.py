@@ -69,9 +69,7 @@ def test_normalize_emote_verb_strips_leading_name_and_periods():
     assert normalize_emote_verb("Explorer", "Explorer nodded.") == "nodded"
     assert normalize_emote_verb("Explorer", "explorer NODDED..") == "NODDED"
     assert normalize_emote_verb("Explorer", "Explorer Explorer waved.") == "waved"
-    assert normalize_emote_verb("Sir Reginald", "Sir Reginald bowed deeply.") == (
-        "bowed deeply"
-    )
+    assert normalize_emote_verb("Sir Reginald", "Sir Reginald bowed deeply.") == ("bowed deeply")
     # Do not strip name prefixes inside longer words.
     assert normalize_emote_verb("Ann", "Annoyed look.") == "Annoyed look"
 
@@ -115,7 +113,9 @@ def test_phrasing_helpers():
 def test_emote_does_not_repeat_target_already_named_in_text():
     # Verb text already names the target: no trailing "at <target>".
     assert (
-        format_emote_line("Grixa", "stomped her foot and pointed accusingly at the Explorer", "Explorer")
+        format_emote_line(
+            "Grixa", "stomped her foot and pointed accusingly at the Explorer", "Explorer"
+        )
         == "[emote] Grixa stomped her foot and pointed accusingly at the Explorer."
     )
     # Case-insensitive.
@@ -134,7 +134,6 @@ def test_emote_does_not_repeat_target_already_named_in_text():
     assert format_emote_line("Bob", "looked annoyed", "Ann") == "[emote] Bob looked annoyed at Ann."
 
 
-
 def test_emote_text_ending_in_preposition_does_not_double_it():
     # Emote text already ends in "at": append only the target.
     assert format_emote_line("Barnaby", "shook a finger at", "Explorer") == (
@@ -146,7 +145,10 @@ def test_emote_text_ending_in_preposition_does_not_double_it():
         "[emote] Grixa leaned towards Goblin."
     )
     # Case-insensitive, trailing punctuation and whitespace ignored.
-    assert format_emote_line("Grixa", "glared AT! ", "Explorer") == "[emote] Grixa glared AT! Explorer."
+    assert (
+        format_emote_line("Grixa", "glared AT! ", "Explorer")
+        == "[emote] Grixa glared AT! Explorer."
+    )
     # No trailing preposition: existing "at <target>" format.
     assert format_emote_line("Grixa", "waved", "Explorer") == "[emote] Grixa waved at Explorer."
     # Whole word only: "bat" does not end in the preposition "at".
@@ -275,7 +277,10 @@ def test_step_compound_emote_without_target():
     "verb,expected",
     [
         # Object pronoun already points at the target: no "at <target>".
-        ("puffed up proudly and waved him off", "[emote] Grixa puffed up proudly and waved him off."),
+        (
+            "puffed up proudly and waved him off",
+            "[emote] Grixa puffed up proudly and waved him off.",
+        ),
         ("gave her a wink", "[emote] Grixa gave her a wink."),
         ("eyed her suspiciously", "[emote] Grixa eyed her suspiciously."),
         ("shooed them away", "[emote] Grixa shooed them away."),

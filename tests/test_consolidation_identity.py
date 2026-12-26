@@ -20,7 +20,10 @@ def test_identity_preamble_format():
     )
     assert "Your personality:\nDry-humored catfolk bartender." in text
     assert "Your appearance:\nA cat-eared woman with dyed hair." in text
-    assert "Other Agents in this area:\nPip, A nervous new arrival in earth clothes.\nMara, Kitchen boss." in text
+    assert (
+        "Other Agents in this area:\nPip, A nervous new arrival in earth clothes.\nMara, Kitchen boss."
+        in text
+    )
 
 
 def test_rolling_summary_prompt_includes_identity():

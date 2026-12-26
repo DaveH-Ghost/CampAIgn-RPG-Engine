@@ -215,9 +215,7 @@ def is_concurrency_limit_error(exc: BaseException) -> bool:
     if status == 429 and has_concurrency_signal:
         return True
     # Some SDKs omit status_code but embed 429 + concurrency in the message.
-    if has_concurrency_signal and ("429" in joined or "concurrency_limit" in joined.lower()):
-        return True
-    return False
+    return has_concurrency_signal and ("429" in joined or "concurrency_limit" in joined.lower())
 
 
 def concurrency_limit_error_from_exception(exc: BaseException) -> ConcurrencyLimitError:
@@ -610,7 +608,9 @@ def _usage_detail(usage: object, details_name: str, field: str) -> int | None:
     """Read ``usage.<details_name>.<field>`` safely (attribute or dict shapes)."""
     if usage is None:
         return None
-    details = usage.get(details_name) if isinstance(usage, dict) else getattr(usage, details_name, None)
+    details = (
+        usage.get(details_name) if isinstance(usage, dict) else getattr(usage, details_name, None)
+    )
     if details is None:
         return None
     value = details.get(field) if isinstance(details, dict) else getattr(details, field, None)
@@ -917,15 +917,10 @@ def _response_format_is_wrapped(response_format: object) -> bool:
     if not isinstance(response_format, dict) or response_format.get("type") != "json_schema":
         return False
     inner = response_format.get("json_schema", {}).get("schema", {})
-    return (
-        isinstance(inner, dict)
-        and list(inner.get("properties", {})) == [WRAPPED_TURN_KEY]
-    )
+    return isinstance(inner, dict) and list(inner.get("properties", {})) == [WRAPPED_TURN_KEY]
 
 
-def _parse_structured_json(
-    schema: type[T], content: str, *, unwrap: bool = False
-) -> tuple[T, str]:
+def _parse_structured_json(schema: type[T], content: str, *, unwrap: bool = False) -> tuple[T, str]:
     """Parse JSON into *schema*; retry once with a leading ``{`` if needed.
 
     With *unwrap*, a wrapped ``{"turn": {...}}`` reply is unwrapped first (flat
@@ -1077,6 +1072,4 @@ def get_compound_turn(
     if response_schema is None and dynamic_turn_schema_enabled():
         key = prompt.combined() if isinstance(prompt, PromptMessages) else prompt
         response_schema = lookup_turn_schema(key)
-    return get_structured_turn(
-        prompt, AgentCompoundTurn, response_schema=response_schema, **kwargs
-    )
+    return get_structured_turn(prompt, AgentCompoundTurn, response_schema=response_schema, **kwargs)

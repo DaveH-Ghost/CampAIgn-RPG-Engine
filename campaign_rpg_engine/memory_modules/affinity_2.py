@@ -75,6 +75,7 @@ AFFINITY2_DEFAULT_SUMMARY_TAIL = 2
 AFFINITY2_DEFAULT_RELATIONSHIP_SUMMARY_MAX_CHARS = 400
 MIN_RELATIONSHIP_SUMMARY_MAX_CHARS = 80
 
+
 def _strip_name(text: str, name: str) -> str:
     """Remove an actor's own name so self-references don't count as mentions."""
     cleaned = (name or "").strip()

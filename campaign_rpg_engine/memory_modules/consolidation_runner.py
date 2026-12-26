@@ -53,9 +53,7 @@ class MemoryConsolidationError(RuntimeError):
         self.agent_name = agent_name
         self.turn_number = turn_number
         self.concurrency_limit_exceeded = concurrency_limit_exceeded
-        self.error_code = (
-            ERROR_CODE_CONCURRENCY_LIMIT if concurrency_limit_exceeded else None
-        )
+        self.error_code = ERROR_CODE_CONCURRENCY_LIMIT if concurrency_limit_exceeded else None
 
 
 @dataclass

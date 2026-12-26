@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from campaign_rpg_engine.llm.affinity_update import generate_affinity_updates
 from campaign_rpg_engine.llm.types import LLMResponse
 from campaign_rpg_engine.log_utils import exception_already_logged

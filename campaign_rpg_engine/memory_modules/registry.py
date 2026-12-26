@@ -57,9 +57,7 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
     ),
     "affinity_2": lambda **cfg: Affinity2Module(
         summary_interval=int(cfg.get("summary_interval", DEFAULT_SUMMARY_INTERVAL)),
-        max_summary_chars=int(
-            cfg.get("max_summary_chars", AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS)
-        ),
+        max_summary_chars=int(cfg.get("max_summary_chars", AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS)),
         summary_tail=int(cfg.get("summary_tail", AFFINITY2_DEFAULT_SUMMARY_TAIL)),
         char_budget=int(cfg.get("char_budget", AFFINITY2_DEFAULT_CHAR_BUDGET)),
     ),

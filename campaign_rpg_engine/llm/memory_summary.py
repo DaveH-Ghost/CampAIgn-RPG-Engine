@@ -46,15 +46,12 @@ def format_consolidation_identity_preamble(
     app = appearance.strip() or "(none)"
     if other_agents:
         others = "\n".join(
-            f"{name}, {(desc or '').strip() or '(no description)'}"
-            for name, desc in other_agents
+            f"{name}, {(desc or '').strip() or '(no description)'}" for name, desc in other_agents
         )
     else:
         others = "(none)"
     return (
-        f"Your personality:\n{pers}\n"
-        f"Your appearance:\n{app}\n"
-        f"Other Agents in this area:\n{others}"
+        f"Your personality:\n{pers}\nYour appearance:\n{app}\nOther Agents in this area:\n{others}"
     )
 
 

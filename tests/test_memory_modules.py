@@ -377,7 +377,10 @@ def test_witness_line_skips_position_already_in_text():
 
     def ev(text):
         return WitnessedEvent(
-            session_turn=1, actor_id="agent_g", actor_name="Grixa", text=text,
+            session_turn=1,
+            actor_id="agent_g",
+            actor_name="Grixa",
+            text=text,
             actor_position=(4, 0),
         )
 

@@ -154,7 +154,9 @@ def _fake_turn_client(calls):
             calls.append(kwargs)
             return FakeResponse()
 
-    return type("FakeClient", (), {"chat": type("Chat", (), {"completions": FakeCompletions()})()})()
+    return type(
+        "FakeClient", (), {"chat": type("Chat", (), {"completions": FakeCompletions()})()}
+    )()
 
 
 @pytest.fixture

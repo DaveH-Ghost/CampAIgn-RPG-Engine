@@ -1032,9 +1032,7 @@ class Session:
         if area is None or located_area_id is None:
             return WorldMutationResult(
                 ok=False,
-                message=(
-                    f"Agent '{cleaned}' not found. Use 'agents' or 'list' to look up ids."
-                ),
+                message=(f"Agent '{cleaned}' not found. Use 'agents' or 'list' to look up ids."),
             )
 
         total_agents = sum(len(a.agents) for a in self.areas.values())

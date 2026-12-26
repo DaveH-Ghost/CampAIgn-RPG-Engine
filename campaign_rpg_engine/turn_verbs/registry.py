@@ -60,8 +60,7 @@ def register_turn_verb(
     has_target = path_target_from_turn is not None
     if has_target != (has_static or has_dynamic):
         raise ValueError(
-            "path_target_from_turn must be set together with path_range "
-            "and/or path_range_from_turn"
+            "path_target_from_turn must be set together with path_range and/or path_range_from_turn"
         )
     if has_static and path_range is not None and path_range < 0:
         raise ValueError("path_range must be non-negative")

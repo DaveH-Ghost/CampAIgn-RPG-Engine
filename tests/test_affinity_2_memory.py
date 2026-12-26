@@ -278,8 +278,8 @@ def test_relationships_render_after_turn_detail():
     mod.record_turn(_turn(1, content="Hello."), _ctx(1))
     area, hero = _area_with(("npc", "Mira"))
     with_mira = mod.render(MemoryRenderContext(agent=hero, area=area))
-    assert with_mira.index("Summary:") < with_mira.index("Turn 1") < with_mira.index(
-        "Relationships:"
+    assert (
+        with_mira.index("Summary:") < with_mira.index("Turn 1") < with_mira.index("Relationships:")
     )
     area_alone, hero_alone = _area_with()
     alone = mod.render(MemoryRenderContext(agent=hero_alone, area=area_alone))
