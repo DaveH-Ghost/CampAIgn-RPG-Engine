@@ -170,6 +170,20 @@ def emote_text_ends_with_preposition(verb: str) -> bool:
     return words[-1].strip("\"'\u201c\u201d").casefold() in _TRAILING_PREPOSITIONS
 
 
+def _emote_text_names_agent_first_name(verb: str, target_phrase: str, target_id: str) -> bool:
+    """True when the target is an agent and *verb* uses its first name ("Barnaby").
+
+    Only for agents: objects' first words are common words ("Wooden" in
+    "Wooden Sign") that may appear in unrelated text.
+    """
+    if not target_id.startswith("agent_"):
+        return False
+    words = (target_phrase or "").split()
+    if len(words) < 2 or len(words[0]) < 3:
+        return False
+    return emote_text_names_target(verb, words[0])
+
+
 def format_emote_line(
     actor_name: str,
     action_name: str,
@@ -191,6 +205,7 @@ def format_emote_line(
         emote_text_names_target(verb, phrase)
         or (bool(phrase) and emote_text_names_target(verb, target_id))
         or emote_text_points_at_target(verb)
+        or _emote_text_names_agent_first_name(verb, phrase, target_id)
     )
     if not phrase or names_target:
         body = f"{actor_name} {verb}."

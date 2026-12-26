@@ -292,3 +292,21 @@ def test_step_compound_emote_without_target():
 )
 def test_emote_pronoun_already_points_at_target(verb, expected):
     assert format_emote_line("Grixa", verb, "Barnaby Crumb") == expected
+
+
+def test_emote_first_name_of_agent_counts_as_naming_target():
+    line = format_emote_line(
+        "Grixa",
+        "circled Barnaby slowly, peering at his waistcoat and pockets",
+        "Barnaby Crumb",
+        "agent_barnaby_crumb_01",
+    )
+    assert line == "[emote] Grixa circled Barnaby slowly, peering at his waistcoat and pockets."
+
+
+def test_emote_first_word_of_object_does_not_count():
+    # "Wooden" alone must not stand in for the "Wooden Sign" object.
+    line = format_emote_line(
+        "Grixa", "knocked on the wooden wall", "the Wooden Sign", "obj_sign_01"
+    )
+    assert line.endswith("at the Wooden Sign.")
