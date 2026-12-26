@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import httpx
 import openai
 import pytest
 from campaign_rpg_engine import LLMTimeoutError, get_llm_request_timeout
@@ -46,13 +45,22 @@ def test_client_gets_timeout_and_one_retry(env, provider):
     assert client.max_retries == 1
 
 
+def _timeout_error() -> openai.APITimeoutError:
+    """An APITimeoutError without building an HTTP request object.
+
+    openai 2.x uses httpx and 3.x uses httpx2, so the test does not import
+    either; the engine only checks the exception type.
+    """
+    exc = openai.APITimeoutError.__new__(openai.APITimeoutError)
+    Exception.__init__(exc, "Request timed out.")
+    return exc
+
+
 def _hanging_client():
     class Completions:
         @staticmethod
         def create(**kwargs):
-            raise openai.APITimeoutError(
-                request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
-            )
+            raise _timeout_error()
 
     return type("C", (), {"chat": type("Chat", (), {"completions": Completions()})()})()
 
