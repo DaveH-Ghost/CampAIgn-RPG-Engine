@@ -1,6 +1,6 @@
 # API reference
 
-Stable **`campaign_rpg_engine`** surface (**1.7.6**). Import from this package in application code.
+Stable **`campaign_rpg_engine`** surface (**2.0.0**). Import from this package in application code.
 
 ```python
 import campaign_rpg_engine

@@ -4,7 +4,7 @@ Grid-based LLM agent simulation engine: multi-area worlds, compound turns (move 
 
 **License:** [MIT](LICENSE) — open source.
 
-**Current version:** **1.7.6** — Emote phrasing cleanup (strip leading actor name / trailing periods). See [changelog index](docs/changelog/README.md).
+**Current version:** **2.0.0** — Local model support, Affinity 2.0 memory, structured output (automatic JSON mode / locked schema), a fixed cache-friendly prompt layout, D&D-style defaults and a request time limit. See [changelog index](docs/changelog/README.md).
 
 ## Quick start
 
