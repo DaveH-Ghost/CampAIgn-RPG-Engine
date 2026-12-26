@@ -7,13 +7,29 @@ from campaign_rpg_engine.memory_modules.base import WitnessedEvent
 from campaign_rpg_engine.turn_record import TurnRecord, TurnStep
 
 REASONING_WINDOW = 3
+# Full-detail cutoffs (Reasoning lines, all steps of recent turns) advance in
+# steps of this many turns instead of one per turn, so older memory text stays
+# byte-identical for a few turns and providers can reuse their prompt cache.
+DETAIL_WINDOW_STEP = 3
+
+
+def detail_window_start(total_turns: int, window: int, step: int = DETAIL_WINDOW_STEP) -> int:
+    """Index of the first stored turn shown in full detail.
+
+    At least the newest *window* turns are covered; the start only moves every
+    *step* turns, so up to ``window + step - 1`` turns can be in full detail.
+    """
+    start = max(0, total_turns - window)
+    if step > 1:
+        start -= start % step
+    return start
 
 
 def should_include_reasoning(turn_index: int, total_turns: int) -> bool:
-    """True when this stored turn is among the newest REASONING_WINDOW turns."""
+    """True when this stored turn is in the (batched) newest REASONING_WINDOW turns."""
     if total_turns <= 0:
         return False
-    return turn_index >= total_turns - REASONING_WINDOW
+    return turn_index >= detail_window_start(total_turns, REASONING_WINDOW)
 
 
 def join_step_results(steps: list[TurnStep]) -> str:

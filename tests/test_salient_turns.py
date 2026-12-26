@@ -193,24 +193,26 @@ def test_condensed_turn_format_without_step_list():
 
 def test_reasoning_only_in_newest_three_turns():
     module = SalientTurnsModule(char_budget=5000, storage_window=10)
-    for i in range(1, 6):
+    for i in range(1, 7):
         module.record_turn(
             _speak_turn(i, content=f"t{i}", reasoning=f"reason-{i}"),
             _record_ctx(turn_number=i),
         )
 
+    # The cutoff moves in steps of 3 (cache-friendly): 6 turns -> turns 4-6.
     text = module.render(_render_ctx())
-    assert "Reasoning: reason-3" in text
-    assert "Reasoning: reason-4" in text
-    assert "Reasoning: reason-5" in text
-    assert "Reasoning: reason-1" not in text
-    assert "Reasoning: reason-2" not in text
+    for kept in (4, 5, 6):
+        assert f"Reasoning: reason-{kept}" in text
+    for dropped in (1, 2, 3):
+        assert f"Reasoning: reason-{dropped}" not in text
 
 
 def test_old_compound_turn_drops_move_and_look_fragments():
     module = SalientTurnsModule(char_budget=5000, storage_window=10, recency_floor=1)
     module.record_turn(_compound_turn(1), _record_ctx(turn_number=1))
-    module.record_turn(_move_turn(2), _record_ctx(turn_number=2))
+    # The full-detail cutoff moves in steps of 3, so turn 1 leaves it at 4 turns.
+    for i in (2, 3, 4):
+        module.record_turn(_move_turn(i), _record_ctx(turn_number=i))
 
     text = module.render(_render_ctx())
     turn_one = text.split("Turn 2:")[0]

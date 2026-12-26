@@ -7,6 +7,7 @@ from campaign_rpg_engine.llm.prompt import build_compound_prompt
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 from campaign_rpg_engine.memory import Memory, TurnRecord, TurnStep
 from campaign_rpg_engine.memory_modules.base import WitnessedEvent
+from campaign_rpg_engine.memory_modules.formatting import detail_window_start
 from campaign_rpg_engine.memory_modules.recent_turns import RecentTurnsModule, trim_target
 from campaign_rpg_engine.simulation import next_turn_number_for_agent, run_compound_turn
 
@@ -52,14 +53,36 @@ def test_recent_turns_records_and_renders_own_turn():
 
 def test_reasoning_drops_after_third_newest_turn():
     module = RecentTurnsModule()
-    for i in range(1, 6):
+    for i in range(1, 7):
         module.record_turn(_turn(i, reasoning=f"reason-{i}"), _record_ctx("agent_01", i))
 
     text = module.render(_render_ctx())
-    assert "Reasoning: reason-3" in text
-    assert "Reasoning: reason-5" in text
-    assert "Reasoning: reason-1" not in text
-    assert "Reasoning: reason-2" not in text
+    assert "Reasoning: reason-4" in text
+    assert "Reasoning: reason-6" in text
+    for old_turn in (1, 2, 3):
+        assert f"Reasoning: reason-{old_turn}" not in text
+
+
+@pytest.mark.parametrize(
+    ("total", "start"), [(0, 0), (3, 0), (5, 0), (6, 3), (7, 3), (8, 3), (9, 6)]
+)
+def test_detail_window_start_moves_in_steps(total, start):
+    assert detail_window_start(total, 3) == start
+
+
+def test_reasoning_cutoff_moves_in_batches_so_old_text_is_stable():
+    """Older turns keep their Reasoning line for a few turns, then lose it together."""
+    module = RecentTurnsModule()
+    changes = 0
+    previous = None
+    for i in range(1, 10):
+        module.record_turn(_turn(i, reasoning=f"reason-{i}"), _record_ctx("agent_01", i))
+        text = module.render(_render_ctx())
+        if previous is not None and not text.startswith(previous):
+            changes += 1
+        previous = text
+    # Turns 1-9 (window 10, no trims): the cutoff moves only at turns 6 and 9.
+    assert changes == 2
 
 
 def test_recent_turns_window_caps_at_ten():

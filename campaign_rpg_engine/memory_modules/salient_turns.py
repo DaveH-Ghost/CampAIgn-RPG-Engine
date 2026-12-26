@@ -12,6 +12,7 @@ from campaign_rpg_engine.memory_modules.base import (
 )
 from campaign_rpg_engine.memory_modules.formatting import (
     WITNESS_SALIENCE,
+    detail_window_start,
     format_own_turn,
     format_witnessed_events,
     join_lines,
@@ -83,12 +84,13 @@ def build_render_blocks(
     Split stored turns into render blocks (witness groups + own turns).
 
     Turns inside the last ``recency_floor`` keep all steps; older turns keep
-    only salient steps (see ``select_salient_steps``).
+    only salient steps (see ``select_salient_steps``). The cutoff advances in
+    batches (``detail_window_start``) so older text stays stable for caching.
     """
     blocks: list[_RenderBlock] = []
     order = 0
     total = len(turns)
-    recency_start = max(0, total - recency_floor)
+    recency_start = detail_window_start(total, recency_floor)
 
     for index, turn in enumerate(turns):
         in_recency_floor = index >= recency_start

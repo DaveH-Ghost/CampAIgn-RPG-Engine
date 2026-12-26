@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from campaign_rpg_engine.memory_modules.formatting.common import (
+    DETAIL_WINDOW_STEP,
     REASONING_WINDOW,
     RESERVED_MENTION_NAMES,
     corpus_for_name_matching,
+    detail_window_start,
     format_own_turn,
     format_stored_turns_block,
     format_witnessed_events,
@@ -25,6 +27,7 @@ from campaign_rpg_engine.memory_modules.formatting.salient import (
 from campaign_rpg_engine.memory_modules.formatting.summary import format_turns_batch_for_summary
 
 __all__ = [
+    "DETAIL_WINDOW_STEP",
     "REASONING_WINDOW",
     "RESERVED_MENTION_NAMES",
     "STEP_SALIENCE",
@@ -39,6 +42,7 @@ __all__ = [
     "join_step_results",
     "previous_turn_number",
     "select_salient_steps",
+    "detail_window_start",
     "should_include_reasoning",
     "step_salience",
     "witness_heading",
