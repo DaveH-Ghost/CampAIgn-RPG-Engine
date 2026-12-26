@@ -2,15 +2,13 @@
 
 Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
-**Current:** [v2.0.0-changelog.md](v2.0.0-changelog.md) — local models, Affinity 2.0, structured output, cache-friendly two-message prompt, D&D-style defaults, request time limit. Includes an "Upgrading from 1.7" table.
+**Current:** [v2.0.1-changelog.md](v2.0.1-changelog.md) — clearer prompt rules (interact, emotes) and no failed turn for an empty `reasoning`. Upgrading from 1.7: see [v2.0.0-changelog.md](v2.0.0-changelog.md).
 
 ---
 
 ## Unreleased
 
-- Prompt: the interact rule is worded positively: "verb is copied exactly from the action names listed under that object" replaces "verb must be an exact action name ...; do not invent verbs". Models follow "do this" more reliably than "don't do that", especially small local ones. Three live cookie games (DeepSeek V4.1 Flash): 0 JSON failures, 0 rejected actions. Changes the system message text once (prompt cache starts fresh after upgrading).
-- Prompt: the emote rule says the phrase is read after the character's name and that their own things take "the"/"a" (example: "gripped the spear"). Models often wrote emotes in first person, so "Hilda leveled my spear" appeared in half of the emotes in an RPG test (13 of 26); after the change 0 of 24, with the model choosing pronouns itself ("Hilda leveled her spear"). The engine never guesses a character's pronouns.
-- A turn whose `reasoning` is `null` or missing now runs with blank reasoning instead of failing (seen once in 32 RPG test turns). The field is still required in the JSON schema sent to the model.
+Nothing yet.
 
 ---
 
@@ -18,6 +16,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 | Version | Summary |
 |---------|---------|
+| [2.0.1](v2.0.1-changelog.md) | Positive interact rule; emotes read after the character's name (no more "Hilda leveled my spear"); null/missing `reasoning` no longer fails a turn |
 | [2.0.0](v2.0.0-changelog.md) | Local provider; Affinity 2.0; `auto` / locked-schema structured output; fixed system + user prompt; cache-friendly memory; D&D defaults; request time limit; OpenRouter session id |
 | [1.7.6](v1.7.6-changelog.md) | Emote phrasing; session-scoped delete-agent; delete-area clears contents; agent template preserve id |
 | [1.7.4](v1.7.4-changelog.md) | Raise default prompt token budgets; fix LLM-failure monkeypatch test |
