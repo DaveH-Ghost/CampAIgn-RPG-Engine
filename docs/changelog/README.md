@@ -8,7 +8,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ## Unreleased
 
-Nothing yet.
+- Prompt: the interact rule is worded positively: "verb is copied exactly from the action names listed under that object" replaces "verb must be an exact action name ...; do not invent verbs". Models follow "do this" more reliably than "don't do that", especially small local ones. Three live cookie games (DeepSeek V4.1 Flash): 0 JSON failures, 0 rejected actions. Changes the system message text once (prompt cache starts fresh after upgrading).
 
 ---
 

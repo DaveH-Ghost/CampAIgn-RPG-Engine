@@ -221,7 +221,7 @@ Rules:
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
 - say: spoken dialogue or null.
-- interact: action "interact" + target + verb. verb must be an exact action name listed under that object in passive vision (including [far] ones); do not invent verbs. For roleplay that is not a listed action, use emote instead.
+- interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
 - emote: nonverbal beat; verb=past-tense phrase (nodded; sat down); optional target. Results are tagged [emote].
 - [emote]: roleplay gesture/expression — it does not move entities or change objects, but witnesses remember it and it can matter socially.
 {verb_line}
@@ -241,7 +241,7 @@ Rules:
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
 - say: spoken dialogue or null.
-- interact: action "interact" + target + verb. verb must be an exact action name listed under that object in passive vision (including [far] ones); do not invent verbs. For roleplay that is not a listed action, use emote instead.
+- interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
 - emote: nonverbal beat; verb=past-tense phrase (nodded; sat down); optional target. Results are tagged [emote].
 - [emote]: roleplay gesture/expression — it does not move entities or change objects, but witnesses remember it and it can matter socially.
 {verb_line}
