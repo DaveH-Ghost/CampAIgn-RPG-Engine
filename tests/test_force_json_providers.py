@@ -2,9 +2,14 @@
 """Provider-agnostic LLM_FORCE_JSON: OpenRouter wrapped strict schema, alias precedence."""
 
 import json
+import os
 
 import pytest
-from campaign_rpg_engine import get_llm_force_json, set_llm_force_json
+from campaign_rpg_engine import (
+    get_llm_force_json,
+    get_llm_force_json_setting,
+    set_llm_force_json,
+)
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.llm import client as llm_client
 from campaign_rpg_engine.llm.client import build_response_format, get_compound_turn
@@ -86,17 +91,42 @@ def _no_provider_filtering(call):
 # --- setting resolution -------------------------------------------------------
 
 
-def test_default_is_locked_schema(env):
+@pytest.mark.parametrize(
+    "provider,expected",
+    [("local", "json_schema"), ("openrouter", "json"), ("featherless", "json")],
+)
+def test_default_is_auto_per_provider(env, provider, expected):
     # Neither LLM_FORCE_JSON nor LOCAL_LLM_FORCE_JSON set.
-    assert get_llm_force_json() == "json_schema"
+    env.setenv("LLM_PROVIDER", provider)
+    assert get_llm_force_json_setting() == "auto"
+    assert get_llm_force_json() == expected
 
 
 @pytest.mark.parametrize("name", ["LLM_FORCE_JSON", "LOCAL_LLM_FORCE_JSON"])
-def test_blank_values_use_default_locked_schema(env, name):
+@pytest.mark.parametrize("provider,expected", [("local", "json_schema"), ("openrouter", "json")])
+def test_blank_values_use_auto_default(env, name, provider, expected):
+    env.setenv("LLM_PROVIDER", provider)
     env.setenv("LLM_FORCE_JSON", "   ")
     env.setenv("LOCAL_LLM_FORCE_JSON", "")
     env.setenv(name, "  ")
-    assert get_llm_force_json() == "json_schema"
+    assert get_llm_force_json() == expected
+
+
+@pytest.mark.parametrize("value", ["auto", "AUTO", "default"])
+@pytest.mark.parametrize("provider,expected", [("local", "json_schema"), ("openrouter", "json")])
+def test_explicit_auto_resolves_per_provider(env, value, provider, expected):
+    env.setenv("LLM_PROVIDER", provider)
+    env.setenv("LLM_FORCE_JSON", value)
+    assert get_llm_force_json_setting() == "auto"
+    assert get_llm_force_json() == expected
+
+
+def test_setter_accepts_auto(env):
+    env.setenv("LLM_FORCE_JSON", "off")  # let monkeypatch restore the setter write
+    set_llm_force_json("auto")
+    assert os.environ["LLM_FORCE_JSON"] == "auto"
+    env.setenv("LLM_PROVIDER", "openrouter")
+    assert get_llm_force_json() == "json"
 
 
 @pytest.mark.parametrize("value", ["off", "0", "false", "no", "none"])
@@ -116,9 +146,8 @@ def test_alias_off_and_json_still_turn_it_off(env):
     assert get_llm_force_json() == "off"
 
 
-@pytest.mark.parametrize("provider", ["local", "openrouter"])
-def test_default_sends_locked_schema(env, provider):
-    env.setenv("LLM_PROVIDER", provider)
+def test_default_local_sends_locked_schema(env):
+    env.setenv("LLM_PROVIDER", "local")
     calls = _calls(env)
     session, agent = _session()
     get_compound_turn(session.build_prompt(agent.id))
@@ -126,6 +155,16 @@ def test_default_sends_locked_schema(env, provider):
     fmt = calls[0]["response_format"]
     assert fmt["type"] == "json_schema"
     assert fmt["json_schema"]["name"] == LOCKED_TURN_SCHEMA_NAME
+
+
+def test_default_openrouter_sends_plain_json(env):
+    env.setenv("LLM_PROVIDER", "openrouter")
+    env.setenv("OPENROUTER_API_KEY", "test-key")
+    calls = _calls(env)
+    session, agent = _session()
+    get_compound_turn(session.build_prompt(agent.id))
+    _no_provider_filtering(calls[0])
+    assert calls[0]["response_format"] == {"type": "json_object"}
 
 
 def test_default_featherless_still_plain_json(env):

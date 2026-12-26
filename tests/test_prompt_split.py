@@ -316,10 +316,11 @@ def test_client_sends_system_and_user_for_each_provider(monkeypatch, provider):
         assert roles == ["system", "user"]
         assert call["messages"][0]["content"].startswith("You exist inside")
         assert call["messages"][1]["content"].startswith("Memory:")
-        if provider == "featherless":
-            assert call["response_format"] == {"type": "json_object"}
-        else:
+        # Default "auto": locked schema for local, plain JSON for hosted providers.
+        if provider == "local":
             assert call["response_format"]["type"] == "json_schema"
+        else:
+            assert call["response_format"] == {"type": "json_object"}
         extra = call.get("extra_body")
         assert extra is None or set(extra) == {"reasoning"}
         assert "provider" not in call

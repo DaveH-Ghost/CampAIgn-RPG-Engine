@@ -51,7 +51,12 @@ def test_unknown_provider_still_falls_back_to_openrouter(local_env):
 def test_local_client_defaults(local_env):
     get_llm_client()
     assert _RecordingOpenAI.instances == [
-        {"base_url": "http://localhost:11434/v1", "api_key": "local"}
+        {
+            "base_url": "http://localhost:11434/v1",
+            "api_key": "local",
+            "timeout": 300.0,
+            "max_retries": 1,
+        }
     ]
 
 
@@ -60,7 +65,12 @@ def test_local_client_custom_base_url_and_key(local_env):
     local_env.setenv("LOCAL_LLM_API_KEY", "secret")
     get_llm_client()
     assert _RecordingOpenAI.instances == [
-        {"base_url": "http://127.0.0.1:1234/v1", "api_key": "secret"}
+        {
+            "base_url": "http://127.0.0.1:1234/v1",
+            "api_key": "secret",
+            "timeout": 300.0,
+            "max_retries": 1,
+        }
     ]
 
 

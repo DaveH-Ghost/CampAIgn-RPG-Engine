@@ -15,7 +15,7 @@ from collections import OrderedDict
 from typing import TypeVar
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import APITimeoutError, OpenAI
 from pydantic import BaseModel, ValidationError
 
 from campaign_rpg_engine.llm.prompt_messages import PromptMessages
@@ -49,6 +49,9 @@ DEFAULT_LOCAL_LLM_API_KEY = "local"
 
 # Structured output for every provider (best-effort; never filters providers).
 # Default (unset / blank): json_schema, the per-turn locked-verb schema.
+# LLM_FORCE_JSON = auto | default (or unset / blank)          -> per provider: plain JSON
+#                                                                 for OpenRouter / Featherless,
+#                                                                 per-turn locked schema for local
 # LLM_FORCE_JSON = json_schema | schema | 1 | true | on | yes  -> per-turn locked schema
 # LLM_FORCE_JSON = json_schema_static | static_schema | static -> static AgentCompoundTurn schema
 # LLM_FORCE_JSON = json | json_object                          -> plain JSON mode
@@ -60,6 +63,7 @@ LLM_FORCE_JSON_ENV = "LLM_FORCE_JSON"
 LOCAL_LLM_FORCE_JSON_ENV = "LOCAL_LLM_FORCE_JSON"
 _FORCE_JSON_SCHEMA_VALUES = frozenset({"1", "true", "on", "yes", "json_schema", "schema"})
 _FORCE_JSON_OBJECT_VALUES = frozenset({"json", "json_object"})
+_FORCE_JSON_AUTO_VALUES = frozenset({"auto", "default"})
 # Static (pre-locked-verbs) schema from the AgentCompoundTurn model, for A/B runs.
 _FORCE_JSON_STATIC_SCHEMA_VALUES = frozenset({"json_schema_static", "static_schema", "static"})
 
@@ -113,6 +117,23 @@ class ConcurrencyLimitError(RuntimeError):
                 "in flight (memory consolidation or affinity). Disable Concurrent "
                 "LLM calls for one-at-a-time providers, then retry."
             )
+        )
+
+
+class LLMTimeoutError(RuntimeError):
+    """Raised when the provider does not answer within ``LLM_REQUEST_TIMEOUT`` seconds."""
+
+    ERROR_CODE = "llm_request_timeout"
+
+    def __init__(self, timeout_seconds: float | None, provider: str | None = None) -> None:
+        self.timeout_seconds = timeout_seconds
+        self.provider = provider
+        limit = f"{timeout_seconds:g} seconds" if timeout_seconds else "the time limit"
+        super().__init__(
+            f"The AI provider ({provider or 'unknown'}) did not answer within {limit}. "
+            "The request was cancelled so the game does not freeze. Try the turn "
+            "again; if it keeps happening, try another model or raise "
+            "LLM_REQUEST_TIMEOUT in settings / .env."
         )
 
 
@@ -218,6 +239,8 @@ def concurrency_limit_error_from_exception(exc: BaseException) -> ConcurrencyLim
 
 
 def _reraise_classified_api_error(exc: BaseException) -> None:
+    if isinstance(exc, APITimeoutError):
+        raise LLMTimeoutError(get_llm_request_timeout(), get_llm_provider()) from exc
     if is_concurrency_limit_error(exc):
         raise concurrency_limit_error_from_exception(exc) from exc
     raise exc
@@ -292,6 +315,47 @@ def _provider_missing_key_message(provider: str, key_env: str, docs_url: str) ->
     )
 
 
+# Per-request time limit (seconds). Without one the OpenAI client waits up to
+# 10 minutes per try, so a request the provider leaves hanging freezes the game.
+LLM_REQUEST_TIMEOUT_ENV = "LLM_REQUEST_TIMEOUT"
+DEFAULT_LLM_REQUEST_TIMEOUT = 90.0
+# Local models on modest hardware can legitimately take minutes per turn.
+DEFAULT_LOCAL_LLM_REQUEST_TIMEOUT = 300.0
+# Retries after a failed try (timeouts, connection errors, 429 / 5xx). The
+# OpenAI default is 2; one retry keeps the worst case to about 2x the limit.
+LLM_MAX_RETRIES = 1
+
+
+def get_llm_request_timeout() -> float | None:
+    """Seconds to wait for one LLM request, or ``None`` for no limit.
+
+    ``LLM_REQUEST_TIMEOUT`` overrides the default (90 s, or 300 s for the local
+    provider). ``0`` / ``off`` / ``none`` disables the limit. Invalid values
+    fall back to the default.
+    """
+    default = (
+        DEFAULT_LOCAL_LLM_REQUEST_TIMEOUT
+        if get_llm_provider() == PROVIDER_LOCAL
+        else DEFAULT_LLM_REQUEST_TIMEOUT
+    )
+    raw = os.getenv(LLM_REQUEST_TIMEOUT_ENV, "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("0", "off", "none", "no", "false"):
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    if value <= 0:
+        return None
+    return value
+
+
+def _client_limits() -> dict:
+    return {"timeout": get_llm_request_timeout(), "max_retries": LLM_MAX_RETRIES}
+
+
 def get_llm_client() -> OpenAI:
     """Return an OpenAI client for the configured provider."""
     provider = get_llm_provider()
@@ -300,6 +364,7 @@ def get_llm_client() -> OpenAI:
         return OpenAI(
             base_url=get_local_llm_base_url(),
             api_key=api_key,
+            **_client_limits(),
         )
 
     if provider == PROVIDER_FEATHERLESS:
@@ -315,6 +380,7 @@ def get_llm_client() -> OpenAI:
         return OpenAI(
             base_url=FEATHERLESS_BASE_URL,
             api_key=api_key,
+            **_client_limits(),
         )
 
     api_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
@@ -329,13 +395,16 @@ def get_llm_client() -> OpenAI:
     return OpenAI(
         base_url=OPENROUTER_BASE_URL,
         api_key=api_key,
+        **_client_limits(),
     )
 
 
 FORCE_JSON_OFF = "off"
-# Mode used when neither LLM_FORCE_JSON nor LOCAL_LLM_FORCE_JSON is set (or both blank).
-FORCE_JSON_DEFAULT = "json_schema"
-FORCE_JSON_MODES: tuple[str, ...] = ("off", "json", "json_schema", "json_schema_static")
+FORCE_JSON_AUTO = "auto"
+# Setting used when neither LLM_FORCE_JSON nor LOCAL_LLM_FORCE_JSON is set (or both blank).
+# "auto" resolves per provider (see :func:`auto_force_json_mode`).
+FORCE_JSON_DEFAULT = FORCE_JSON_AUTO
+FORCE_JSON_MODES: tuple[str, ...] = ("auto", "off", "json", "json_schema", "json_schema_static")
 
 
 def _force_json_setting_value() -> str:
@@ -346,25 +415,48 @@ def _force_json_setting_value() -> str:
     return os.getenv(LOCAL_LLM_FORCE_JSON_ENV, "").strip()
 
 
-def get_llm_force_json() -> str:
-    """Return the structured-output mode: ``off``, ``json``, ``json_schema`` or ``json_schema_static``.
+def auto_force_json_mode(provider: str | None = None) -> str:
+    """Mode that ``auto`` resolves to for *provider* (default: the active provider).
+
+    Local servers get the per-turn locked schema (small models need it to stay
+    on valid actions). Hosted providers get plain JSON mode: in DeepSeek tests on
+    OpenRouter the locked schema caused cut-off replies, and some providers
+    count the schema as prompt tokens placed before the messages, which costs
+    tokens and breaks prompt caching whenever the room changes.
+    """
+    provider = provider or get_llm_provider()
+    if provider == PROVIDER_LOCAL:
+        return "json_schema"
+    return "json"
+
+
+def get_llm_force_json_setting() -> str:
+    """Return the setting as chosen: ``auto`` (default), ``off``, ``json``, ``json_schema``
+    or ``json_schema_static``.
 
     Reads ``LLM_FORCE_JSON``; if that is unset or blank, falls back to the older
-    ``LOCAL_LLM_FORCE_JSON``. If neither is set, or both are blank, the default is
-    ``json_schema`` (the per-turn locked-verb schema). Explicit ``off`` (also
-    ``0``/``false``/``no``/``none``) and ``json`` select plain JSON mode. Unknown
-    values mean ``off``.
+    ``LOCAL_LLM_FORCE_JSON``. Unknown values mean ``off``.
     """
     value = _force_json_setting_value().lower()
     if not value:
         return FORCE_JSON_DEFAULT
-    if value in _FORCE_JSON_SCHEMA_VALUES:
-        return "json_schema"
-    if value in _FORCE_JSON_STATIC_SCHEMA_VALUES:
-        return "json_schema_static"
-    if value in _FORCE_JSON_OBJECT_VALUES:
-        return "json"
-    return FORCE_JSON_OFF
+    canonical = normalize_llm_force_json(value)
+    return FORCE_JSON_OFF if canonical is None else canonical
+
+
+def get_llm_force_json() -> str:
+    """Return the effective structured-output mode: ``off``, ``json``, ``json_schema``
+    or ``json_schema_static``.
+
+    Same as :func:`get_llm_force_json_setting`, except ``auto`` (the default when
+    nothing is set) is resolved for the active provider: ``json`` for OpenRouter
+    and Featherless, ``json_schema`` for local. Explicit ``off`` (also
+    ``0``/``false``/``no``/``none``) and ``json`` select plain JSON mode.
+    """
+    setting = get_llm_force_json_setting()
+    if setting == FORCE_JSON_AUTO:
+        return auto_force_json_mode()
+    return setting
 
 
 def normalize_llm_force_json(mode: str) -> str | None:
@@ -372,6 +464,8 @@ def normalize_llm_force_json(mode: str) -> str | None:
     value = str(mode).strip().lower()
     if value in ("", "0", "false", "no", "off", "none"):
         return FORCE_JSON_OFF
+    if value in _FORCE_JSON_AUTO_VALUES:
+        return FORCE_JSON_AUTO
     if value in _FORCE_JSON_SCHEMA_VALUES:
         return "json_schema"
     if value in _FORCE_JSON_STATIC_SCHEMA_VALUES:
@@ -731,7 +825,8 @@ def build_response_format(
     Response format for structured turns.
 
     ``off`` and ``json``: ``json_object`` for every provider.
-    Default (setting unset or blank): ``json_schema``.
+    Default (setting unset, blank or ``auto``): ``json`` for OpenRouter and
+    Featherless, ``json_schema`` for local.
     ``json_schema``: send *response_schema* (the per-turn locked-verb schema)
     when given, else the Pydantic model's static JSON schema.
     ``json_schema_static``: always send the static schema.
