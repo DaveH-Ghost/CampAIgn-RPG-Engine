@@ -424,12 +424,16 @@ def perform_look(agent: Agent, area: Area, target_id: str) -> ActionOutcome:
             return ActionOutcome(result="You don't see anything like that to look at.")
         name = obj.name
         detailed = obj.description
+        # Objects read as common nouns ("the ceramic ball").
+        label = f"the {name.lower()}"
     elif target_id.startswith("agent_"):
         other = area.get_agent_by_id(target_id)
         if other is None or other.id == agent.id:
             return ActionOutcome(result="You don't see anything like that to look at.")
         name = other.name
         detailed = other.description
+        # Agents are named, so no "the" and keep their capitalization ("Grixa").
+        label = name
     else:
         return ActionOutcome(result="You don't see anything like that to look at.")
 
@@ -439,13 +443,13 @@ def perform_look(agent: Agent, area: Area, target_id: str) -> ActionOutcome:
         if agent.memory.has_ever_looked_at(target_id):
             agent.memory.clear_examination(target_id)
         return ActionOutcome(
-            result=f"You don't notice anything more about the {name.lower()}.",
+            result=f"You don't notice anything more about {label}.",
             passive_result=passive_result,
         )
 
     agent.memory.mark_looked_at(target_id)
     return ActionOutcome(
-        result=f"You looked at the {name.lower()}. {detailed}",
+        result=f"You looked at {label}. {detailed}",
         passive_result=passive_result,
     )
 

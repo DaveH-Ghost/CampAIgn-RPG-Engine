@@ -380,7 +380,8 @@ def test_look_at_agent_reveals_description_not_personality():
     )
 
     outcome = perform_look(explorer, area, "agent_goblin_01")
-    assert "You looked at the goblin." in outcome.result
+    # Agents are named: no "the", capitalization kept.
+    assert "You looked at Goblin." in outcome.result
     assert "grumpy-looking goblin" in outcome.result
     assert "You are a grumpy goblin" not in outcome.result
     vision = build_passive_vision(explorer, area)
