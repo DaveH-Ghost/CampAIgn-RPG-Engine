@@ -9,6 +9,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 ## Unreleased
 
 - Prompt: the interact rule is worded positively: "verb is copied exactly from the action names listed under that object" replaces "verb must be an exact action name ...; do not invent verbs". Models follow "do this" more reliably than "don't do that", especially small local ones. Three live cookie games (DeepSeek V4.1 Flash): 0 JSON failures, 0 rejected actions. Changes the system message text once (prompt cache starts fresh after upgrading).
+- Prompt: the emote rule says the phrase is read after the character's name and that their own things take "the"/"a" (example: "gripped the spear"). Models often wrote emotes in first person, so "Hilda leveled my spear" appeared in half of the emotes in an RPG test (13 of 26); after the change 0 of 24, with the model choosing pronouns itself ("Hilda leveled her spear"). The engine never guesses a character's pronouns.
 
 ---
 
