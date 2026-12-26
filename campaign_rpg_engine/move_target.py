@@ -247,14 +247,26 @@ def format_move_instructions(
     lines: list[str] = []
     if include_coordinate_moves:
         lines.append(area.format_move_coordinate_rule())
-    lines.append("move may be an entity id (obj_* or agent_*) for that tile.")
-    if agent.move_speed is not None:
+    lines.append(
+        "move may be an entity id (obj_* or agent_*): you walk to it (or the nearest "
+        "open tile next to it)."
+    )
+    if agent.move_speed is None:
+        lines.append(
+            "You have no move limit: moving to an entity id takes you all the way there "
+            "this turn, however far it is."
+        )
+    else:
         lines.append(
             format_move_speed_line(
                 agent.move_speed,
                 vision_units=vision_units,
                 units_per_tile=units_per_tile,
             )
+        )
+        lines.append(
+            "If the target is farther than that, you walk toward it as far as your "
+            "speed allows."
         )
     return "\n".join(lines)
 

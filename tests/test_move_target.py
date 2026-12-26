@@ -143,4 +143,47 @@ def test_prompt_move_instructions_entity_id_line():
     assert "Entity move targets" not in prompt
     assert "obj_ball_01 Ceramic Ball at" not in prompt
     assert "You may move to any coordinate" in prompt
-    assert ("move may be an entity id (obj_* or agent_*) for that tile.") in prompt
+    assert "move may be an entity id (obj_* or agent_*): you walk to it" in prompt
+
+
+def test_move_instructions_explain_no_limit():
+    """Without move_speed the prompt says a move goes all the way to the target."""
+    from campaign_rpg_engine.move_target import format_move_instructions
+
+    area = create_initial_area()
+    agent = area.get_agent()
+    agent.move_speed = None
+    text = format_move_instructions(agent, area, include_coordinate_moves=False)
+    assert "no move limit" in text
+    assert "all the way there this turn" in text
+    assert "move speed" not in text
+
+
+def test_move_instructions_explain_speed_limit():
+    from campaign_rpg_engine.move_target import format_move_instructions
+
+    area = create_initial_area()
+    agent = area.get_agent()
+    agent.move_speed = 6
+    text = format_move_instructions(
+        agent, area, include_coordinate_moves=False, vision_units="ft", units_per_tile=5
+    )
+    assert "Your move speed this turn is 30 ft." in text
+    assert "walk toward it as far as your speed allows" in text
+    assert "no move limit" not in text
+
+
+def test_json_samples_use_placeholders_not_scene_ids():
+    """The output-format sample must not name an object that may not exist."""
+    from campaign_rpg_engine.llm.prompt_context import (
+        compound_output_format,
+        compound_output_format_relative,
+        compound_turn_rules_relative,
+    )
+
+    for sample in (compound_output_format(), compound_output_format_relative()):
+        assert "obj_ball_01" not in sample
+        assert '"move": ' in sample and "obj_* | agent_*" in sample
+    assert "move to an object and interact with it in the same turn" in (
+        compound_turn_rules_relative()
+    )

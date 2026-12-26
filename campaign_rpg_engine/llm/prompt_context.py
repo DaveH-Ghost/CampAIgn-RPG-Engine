@@ -216,7 +216,7 @@ def _compound_turn_rules() -> str:
 
 Rules:
 - Plan from current position and vision; move runs first, then look, speak, and action.
-- move: "x,y", entity id (obj_* / agent_*), or null to stay; stay in grid bounds.
+- move: "x,y", entity id (obj_* / agent_*), or null to stay; stay in grid bounds. You walk there before look/speak/action, so you can move to an object and interact with it in the same turn.
 - look: entity id with [?] in passive vision for hidden detail, or null.
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
@@ -236,7 +236,7 @@ def compound_turn_rules_relative() -> str:
 
 Rules:
 - Plan from current position and vision; move runs first, then look, speak, and action.
-- move: entity id (obj_* / agent_*), or null to stay.
+- move: entity id (obj_* / agent_*) from passive vision, or null to stay. You walk to it before look/speak/action, so you can move to an object and interact with it in the same turn.
 - look: entity id with [?] in passive vision for hidden detail, or null.
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
@@ -309,8 +309,8 @@ def compound_output_format() -> str:
         "JSON only (no markdown):\n"
         "{\n"
         '  "reasoning": "private thoughts (~400 chars max)",\n'
-        '  "move": "2,3" | "obj_ball_01" | null,\n'
-        '  "look": "obj_ball_01" | null,\n'
+        '  "move": "x,y" | "obj_* | agent_*" | null,\n'
+        '  "look": "obj_* | agent_*" | null,\n'
         '  "say": "spoken dialogue (~500 chars max) or null",\n'
         '  "action": "interact" | "emote" | "verb" | "none",\n'
         '  "target": "obj_* | agent_* | short aimed-at text | null",\n'
@@ -324,8 +324,8 @@ def compound_output_format_relative() -> str:
         "JSON only (no markdown):\n"
         "{\n"
         '  "reasoning": "private thoughts (~400 chars max)",\n'
-        '  "move": "obj_ball_01" | null,\n'
-        '  "look": "obj_ball_01" | null,\n'
+        '  "move": "obj_* | agent_*" | null,\n'
+        '  "look": "obj_* | agent_*" | null,\n'
         '  "say": "spoken dialogue (~500 chars max) or null",\n'
         '  "action": "interact" | "emote" | "verb" | "none",\n'
         '  "target": "obj_* | agent_* | short aimed-at text | null",\n'
