@@ -173,3 +173,23 @@ def test_reasoning_truncated_drops_late_sentences():
     second = "b" * 100
     turn = AgentCompoundTurn(reasoning=first + second, action="none")
     assert turn.reasoning == "a" * 398 + "."
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"reasoning": None, "action": "emote", "verb": "nodded"},
+        {"action": "emote", "verb": "nodded"},
+    ],
+    ids=["null", "missing"],
+)
+def test_null_or_missing_reasoning_is_blank_not_a_failed_turn(payload):
+    """Models occasionally send "reasoning": null; the turn still runs."""
+    turn = AgentCompoundTurn.model_validate(payload)
+    assert turn.reasoning == ""
+    assert turn.action == "emote"
+
+
+def test_reasoning_stays_required_in_json_schema():
+    """The model is still asked for reasoning every turn."""
+    assert "reasoning" in AgentCompoundTurn.model_json_schema()["required"]

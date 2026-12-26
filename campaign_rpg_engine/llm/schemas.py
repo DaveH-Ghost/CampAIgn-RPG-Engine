@@ -116,6 +116,11 @@ class AgentCompoundTurn(BaseModel):
     def normalize_legacy_keys(cls, data: Any) -> Any:
         data = normalize_compound_turn_payload(data)
         if isinstance(data, dict):
+            # Reasoning is private thoughts only: a null or missing value (an
+            # occasional model slip) becomes blank instead of failing the turn.
+            # The field stays required in the JSON schema sent to the model.
+            if data.get("reasoning") is None:
+                data = {**data, "reasoning": ""}
             action = data.get("action")
             if action == "speak":
                 raise ValueError(
