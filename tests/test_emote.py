@@ -1,5 +1,6 @@
 """Tests for emote turn action (V0.4.2)."""
 
+import pytest
 from campaign_rpg_engine.actions.emote import emote
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import create_initial_area
@@ -268,3 +269,21 @@ def test_step_compound_emote_without_target():
     assert parsed.turn.action == "emote"
     assert parsed.turn.target is None
     assert parsed.turn.verb == "nodded"
+
+
+@pytest.mark.parametrize(
+    "verb,expected",
+    [
+        # Object pronoun already points at the target: no "at <target>".
+        ("puffed up proudly and waved him off", "[emote] Grixa puffed up proudly and waved him off."),
+        ("gave her a wink", "[emote] Grixa gave her a wink."),
+        ("eyed her suspiciously", "[emote] Grixa eyed her suspiciously."),
+        ("shooed them away", "[emote] Grixa shooed them away."),
+        ("waved goodbye to her", "[emote] Grixa waved goodbye to her."),
+        # Possessive "her" is not the target: still append it.
+        ("flipped her hair", "[emote] Grixa flipped her hair at Barnaby Crumb."),
+        ("waved cheerfully", "[emote] Grixa waved cheerfully at Barnaby Crumb."),
+    ],
+)
+def test_emote_pronoun_already_points_at_target(verb, expected):
+    assert format_emote_line("Grixa", verb, "Barnaby Crumb") == expected

@@ -104,6 +104,60 @@ def emote_text_names_target(verb: str, target_phrase: str) -> bool:
     return False
 
 
+# Object pronouns that point at the emote target ("waved him off"). "her" is
+# also a possessive ("flipped her hair"), so it only counts when it ends the
+# text or is followed by a word that cannot be the noun it owns.
+_TARGET_PRONOUNS = frozenset({"him", "them"})
+_HER_FOLLOWERS = frozenset(
+    {
+        "off",
+        "away",
+        "back",
+        "up",
+        "down",
+        "over",
+        "out",
+        "aside",
+        "goodbye",
+        "farewell",
+        "a",
+        "an",
+        "the",
+        "and",
+        "with",
+        "to",
+        "toward",
+        "towards",
+        "in",
+        "on",
+        "into",
+        "onto",
+        "from",
+        "as",
+        "once",
+        "again",
+        "too",
+    }
+)
+
+
+def emote_text_points_at_target(verb: str) -> bool:
+    """True when *verb* already refers to the target with an object pronoun.
+
+    ``waved him off`` and ``gave her a wink`` already say who the emote is aimed
+    at, so ``at <target>`` would read as ``waved him off at Barnaby``.
+    """
+    words = re.findall(r"[a-z']+", (verb or "").casefold())
+    for i, word in enumerate(words):
+        if word in _TARGET_PRONOUNS:
+            return True
+        if word == "her":
+            nxt = words[i + 1] if i + 1 < len(words) else ""
+            if not nxt or nxt in _HER_FOLLOWERS or nxt.endswith("ly"):
+                return True
+    return False
+
+
 # Prepositions an emote text may already end with ("shook a finger at", "waved to").
 _TRAILING_PREPOSITIONS = frozenset({"at", "to", "toward", "towards", "with", "on", "for"})
 
@@ -126,14 +180,17 @@ def format_emote_line(
     Format a third-person emote line tagged as cosmetic roleplay.
 
     The target is not appended when the emote text already names the target
-    (by its shown phrase or its *target_id*). When the emote text already ends
+    (by its shown phrase or its *target_id*) or points at it with an object
+    pronoun (``waved him off``, ``gave her a wink``). When the emote text already ends
     with a preposition (``shook a finger at``, ``waved to``), only the target is
     appended, so the preposition is not doubled.
     """
     verb = normalize_emote_verb(actor_name, action_name)
     phrase = (target_phrase or "").strip()
-    names_target = emote_text_names_target(verb, phrase) or (
-        bool(phrase) and emote_text_names_target(verb, target_id)
+    names_target = (
+        emote_text_names_target(verb, phrase)
+        or (bool(phrase) and emote_text_names_target(verb, target_id))
+        or emote_text_points_at_target(verb)
     )
     if not phrase or names_target:
         body = f"{actor_name} {verb}."
