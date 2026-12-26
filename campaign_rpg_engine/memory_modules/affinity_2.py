@@ -68,7 +68,9 @@ from campaign_rpg_engine.turn_record import TurnRecord
 AFFINITY2_MODULE_ID = "affinity_2"
 AFFINITY2_DISPLAY_NAME = "Affinity 2.0"
 AFFINITY2_DEFAULT_CHAR_BUDGET = 3000
-AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS = 4000
+# Prompt asks for ~800-1200 chars; real summaries run ~1,500. Hard cap with
+# headroom, since anything past it (the "Recently:" part) is cut off.
+AFFINITY2_DEFAULT_MAX_SUMMARY_CHARS = 2000
 AFFINITY2_DEFAULT_SUMMARY_TAIL = 2
 AFFINITY2_DEFAULT_RELATIONSHIP_SUMMARY_MAX_CHARS = 400
 MIN_RELATIONSHIP_SUMMARY_MAX_CHARS = 80

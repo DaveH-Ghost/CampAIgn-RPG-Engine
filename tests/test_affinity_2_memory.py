@@ -150,7 +150,7 @@ def test_affinity_2_registered_with_defaults_and_flags():
     assert mod.char_budget == AFFINITY2_DEFAULT_CHAR_BUDGET
     configured = create_module("affinity_2", char_budget=1500, summary_interval=5, summary_tail=1)
     assert format_memory_module_label(configured) == (
-        "memory=affinity_2 interval=5 max=4000 tail=1 budget=1500"
+        "memory=affinity_2 interval=5 max=2000 tail=1 budget=1500"
     )
     with pytest.raises(ValueError, match="memory-budget"):
         create_module("affinity", char_budget=1500)
