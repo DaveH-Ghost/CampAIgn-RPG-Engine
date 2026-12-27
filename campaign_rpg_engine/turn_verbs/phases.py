@@ -143,6 +143,8 @@ def _path_agent_toward_agent(
             return None, _too_far_message(target, verb_id)
 
         path = find_path(agent.position, goal, area, agent.id)
+        if not path:  # free tile, but walled off: no walking through walls
+            return None, _too_far_message(target, verb_id)
         if session is not None and trigger_fired is not None and len(path) > 1:
             from campaign_rpg_engine.triggers import advance_agent_along_path
 

@@ -194,3 +194,60 @@ def test_move_speed_straight_vertical_stays_on_column():
     outcome = do_move(mover, area, "2,4")
     assert mover.position == (2, 3)
     assert "stopping at (2, 3)" in outcome.result
+
+
+def _caged_area():
+    """Prisoner in a corner cell walled off by blocking objects (map edges do the rest)."""
+    from campaign_rpg_engine.object import Object
+
+    area = create_initial_area()  # 5x5, hero at (1, 1)
+    hero = area.get_agent()
+    hero.position = (0, 4)
+    area.objects = [
+        Object(id="obj_bars_01", name="Iron bars", description="", position=(3, 0), height=2),
+        Object(id="obj_bars_02", name="Iron bars", description="", position=(4, 2)),
+        Object(id="obj_door_01", name="Cage door", description="", position=(3, 2)),
+    ]
+    from campaign_rpg_engine.agent import Agent
+
+    prisoner = Agent(id="agent_prisoner", name="Prisoner", position=(4, 0), personality=".")
+    area.agents.append(prisoner)
+    return area, hero, prisoner
+
+
+def test_unlimited_speed_does_not_walk_through_walls():
+    area, hero, prisoner = _caged_area()
+    assert hero.move_speed is None
+
+    outcome = do_move(hero, area, prisoner.id)
+    assert hero.position == (0, 4)
+    assert "moved" not in outcome.result.lower() or "can't" in outcome.result.lower()
+
+    outcome = do_move(hero, area, "4,1")  # a free tile inside the cage
+    assert hero.position == (0, 4)
+
+    # Once the door stops blocking, the same move works.
+    area.get_object_by_id("obj_door_01").blocks_movement = False
+    do_move(hero, area, "4,1")
+    assert hero.position == (4, 1)
+
+
+def test_unlimited_speed_cannot_reach_into_a_cage_to_use_something():
+    from campaign_rpg_engine.actions.interact import interact
+    from campaign_rpg_engine.object import Object
+    from campaign_rpg_engine.object_action import ObjectAction
+
+    area, hero, prisoner = _caged_area()
+    chest = Object(
+        id="obj_chest_01", name="Chest", description="", position=(4, 1), blocks_movement=True
+    )
+    chest.actions["open"] = ObjectAction(
+        name="open", range=1, result="You open it.", passive_result=""
+    )
+    area.agents.remove(prisoner)
+    area.objects.append(chest)
+    outcome = interact(hero, area, chest.id, "open")
+    assert hero.position == (0, 4)
+    assert "You open it." not in outcome.result
+    print("blocked interact:", outcome.result)
+    print("blocked move:", do_move(hero, area, "4,0").result)

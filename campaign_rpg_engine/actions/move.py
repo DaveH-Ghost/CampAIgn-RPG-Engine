@@ -118,6 +118,19 @@ def move(
             )
 
         path = find_path(agent.position, standable_goal, area, agent.id)
+        if not path:
+            # The tile is free but walled off (a locked cage): unlimited speed
+            # arrives instantly, it does not pass through walls.
+            blocker = find_blocker_between(
+                area,
+                agent.position,
+                goal,
+                agent.id,
+                ignore_tiles=ignore_tiles,
+            )
+            return ActionOutcome(
+                result=format_unreachable_message(resolved, goal_label, blocker),
+            )
         if session is not None and trigger_fired is not None and len(path) > 1:
             from campaign_rpg_engine.triggers import advance_agent_along_path
 
