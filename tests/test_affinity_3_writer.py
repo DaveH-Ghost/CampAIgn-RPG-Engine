@@ -494,3 +494,33 @@ def test_whole_session_files_memories_onto_the_desk():
     assert session.run_compound_turn(wave, agent_id=mira.id).ok
     assert module.writer.calls == 1
     assert "- Kai won the cookie contest." in session.build_prompt(mira.id)
+
+
+def test_prompt_shows_recent_memories_so_they_are_not_saved_again():
+    module = _module(FakeWriter())
+    module.graph.add_dot("character", "Grixa", dot_id="agent_grixa")
+    mill = module.graph.add_dot("place", "The far mill").id
+    for turn in range(1, 21):
+        module.graph.add_memory(
+            f"Grixa chanted the scoreboard ({turn}).",
+            "saw",
+            about=["agent_grixa"],
+            turns=[turn],
+            importance=2,
+        )
+    module.graph.add_memory(
+        "You promised to bake for the fair.", "did", about=[], turns=[21], importance=7
+    )
+    module.graph.add_memory(
+        "The far mill burned down.", "told", about=[mill], turns=[22], importance=5
+    )
+    _see(module, 30, "Grixa chants the scoreboard again.", actor=("agent_grixa", "Grixa"))
+    prompt = build_writer_prompt(module.graph, _batch(module), agent_name="Barnaby")
+    shown = prompt.split("Memories you already have (don't save these again):\n")[1]
+    shown = shown.split("\n\n")[0].splitlines()
+    assert len(shown) == 15  # only the newest
+    assert shown[-1] == "- [turn 21] You promised to bake for the fair."
+    assert "- [turn 20] Grixa chanted the scoreboard (20)." in shown
+    assert "Grixa chanted the scoreboard (5)." not in prompt  # too old
+    assert "far mill burned" not in prompt  # not about anyone or anything here
+    assert "Fold repeats into one memory" in prompt

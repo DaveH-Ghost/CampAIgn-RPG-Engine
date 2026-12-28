@@ -33,6 +33,8 @@ MemoryWriter = Callable[..., str]
 
 DEFAULT_IMPORTANCE = 4
 MAX_IMPRESSIONS_SHOWN = 2
+MAX_RECENT_MEMORIES_SHOWN = 15
+"""Newest filed memories shown to the writer so it doesn't save them again."""
 
 IMPORTANCE_GUIDE = """Importance (1-10), judged from YOUR point of view, not the world's:
 - 9-10 life-changing: the death of someone close to you, a big win or loss, a betrayal, a serious promise
@@ -195,6 +197,14 @@ def build_writer_prompt(
         for memory in impressions:
             people_lines.append(f"    current impression (id {memory.id}): {memory.text}")
 
+    # Newest memories about who and what matters here (or about nothing in particular).
+    matter_ids = {dot.id for dot in matter} | set(people_ids)
+    related = [m for m in graph.active_memories() if not m.about or matter_ids & set(m.about)]
+    related.sort(key=lambda m: (m.created_turn, m.id))
+    recent_lines = [
+        f"- [turn {m.turns[-1]}] {m.text}" for m in related[-MAX_RECENT_MEMORIES_SHOWN:]
+    ]
+
     other_lines: list[str] = []
     for dot in matter:
         if dot.kind == "character":
@@ -235,7 +245,11 @@ How to write memories:
 - about: the ids of the people, places, things and events the memory involves. Use the ids listed below. For a new place, thing or event, add it to new_dots with a short made-up id like "new_1" and use that id.
 - You are "you": never make a dot for yourself and never put yourself in about.
 - Lines marked [certain] certainly happened. That says nothing about how much they matter to you.
-- Skip small talk and moving around unless it matters to you. Filing nothing is fine.
+- Save only moments that matter to you: something new happened, something changed, or you learned something. Most turns need no memory of their own. Skip small talk and moving around.
+- Fold repeats into one memory: when someone does the same kind of thing over several turns, write ONE memory that lists all those turns ("Grixa kept gloating about her win", turns [14, 16, 18, 20]).
+- If something only repeats a memory you already have (listed under "Memories you already have"), skip it.
+- For a quiet stretch of 10 turns, 1 to 3 memories is typical; a fight or a big conversation can need more. Filing nothing is fine.
+- At most one relationships entry per person.
 
 {IMPORTANCE_GUIDE}
 
@@ -257,6 +271,9 @@ People (use these exact ids):
 
 Places, things and events you already know:
 {chr(10).join(other_lines) or "(none)"}
+
+Memories you already have (don't save these again):
+{chr(10).join(recent_lines) or "(none)"}
 {lore_block}
 Notes to file ({span}):
 {format_entries(batch.entries)}
