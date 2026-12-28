@@ -307,6 +307,8 @@ def parse_writer_reply(raw: str) -> dict[str, Any]:
         value = data.get(key)
         if value is None:
             data[key] = []
+        elif isinstance(value, dict):
+            data[key] = [value]  # one item without the list around it
         elif not isinstance(value, list):
             raise ValueError(f"Memory writer reply: {key!r} must be a list.")
     return data
@@ -318,21 +320,39 @@ def parse_writer_reply(raw: str) -> dict[str, Any]:
 
 _STOPWORDS = frozenset(
     [
-        "that",
-        "this",
-        "with",
-        "from",
-        "have",
+        "the",
+        "and",
+        "you",
         "your",
+        "yours",
+        "for",
+        "but",
+        "not",
+        "all",
+        "any",
+        "are",
+        "was",
+        "were",
+        "has",
+        "had",
+        "have",
+        "him",
+        "his",
+        "her",
+        "hers",
+        "she",
         "they",
         "them",
         "their",
         "there",
-        "were",
-        "what",
-        "when",
         "then",
+        "than",
+        "that",
+        "this",
+        "with",
+        "from",
         "into",
+        "onto",
         "about",
         "after",
         "before",
@@ -341,20 +361,67 @@ _STOPWORDS = frozenset(
         "very",
         "some",
         "more",
+        "most",
         "said",
         "says",
+        "say",
         "told",
+        "tell",
         "saw",
+        "see",
+        "seen",
         "again",
         "still",
         "also",
         "only",
+        "one",
+        "two",
+        "its",
+        "it's",
+        "our",
+        "out",
+        "off",
+        "over",
+        "too",
+        "can",
+        "could",
+        "would",
+        "will",
+        "did",
+        "does",
+        "done",
+        "get",
+        "got",
+        "who",
+        "whom",
+        "what",
+        "when",
+        "where",
+        "why",
+        "how",
+        "let",
+        "lets",
+        "yes",
+        "now",
+        "here",
+        "been",
+        "being",
     ]
 )
+_SUFFIXES = ("ing", "ed", "es", "s")
+
+
+def _stem(word: str) -> str:
+    for suffix in _SUFFIXES:
+        if len(word) > len(suffix) + 2 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
 
 
 def _content_words(text: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z][a-z']{3,}", text.lower()) if w not in _STOPWORDS}
+    """Meaningful words (3+ letters, common words left out), cut to a rough stem."""
+    words = re.findall(r"[a-z][a-z']{2,}", text.lower())
+    return {_stem(w) for w in words if w not in _STOPWORDS}
 
 
 def _matches_turns(
@@ -399,10 +466,16 @@ def _clean_str(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _str_list(value: Any) -> list[str]:
+    """A list of non-empty strings; a lone string counts as a list of one."""
+    items = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+    return [item.strip() for item in items if isinstance(item, str) and item.strip()]
+
+
 def _importance(value: Any, default: int = DEFAULT_IMPORTANCE) -> int:
     try:
-        return int(value)
-    except (TypeError, ValueError):
+        return round(float(value))
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -432,8 +505,20 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
     batch_turns = batch.turns
     id_map: dict[str, str] = {}
 
+    def by_name(key: str) -> str | None:
+        """A dot or person whose name or alias is *key*, when only one matches."""
+        low = key.lower()
+        hits = {
+            dot.id
+            for dot in graph.dots().values()
+            if low in (n.lower() for n in (dot.name, *dot.aliases))
+        }
+        hits |= {i for i, n in batch.directory.items() if n.lower() == low and i not in hits}
+        hits = {graph.resolve(i) if graph.has_dot(i) else i for i in hits}
+        return next(iter(hits)) if len(hits) == 1 else None
+
     def resolve(raw_id: Any) -> str | None:
-        """Real dot id for a writer id, creating a person's dot on first use."""
+        """Real dot id for a writer id (or an exact name), creating a person's dot on first use."""
         key = _clean_str(raw_id)
         if not key or key == batch.owner_id:
             return None
@@ -441,6 +526,13 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             return id_map[key]
         if graph.has_dot(key):
             return graph.resolve(key)
+        if key not in batch.directory:
+            named = by_name(key)
+            if named is None or named == batch.owner_id:
+                return None
+            key = named
+            if graph.has_dot(key):
+                return key
         if key in batch.directory:
             graph.add_dot("character", batch.directory[key], dot_id=key, turn=turn)
             report.dots_added += 1
@@ -448,84 +540,95 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             return key
         return None
 
+    def each(key: str, label: str, handle: Callable[[dict[str, Any]], None]) -> None:
+        """Run *handle* per item; one bad item is dropped and never stops the rest."""
+        for item in data.get(key) or []:
+            if not isinstance(item, dict):
+                report.dropped.append(f"{label} {item!r}: not an object")
+                continue
+            try:
+                handle(item)
+            except Exception as exc:  # noqa: BLE001 - keep filing the other items
+                report.dropped.append(f"{label} {item!r}: {exc}")
+
+    def checked_turns(raw_turns: Any) -> list[int]:
+        return [t for t in _int_list(raw_turns) if t in batch_turns]
+
     # -- new dots -------------------------------------------------------------
     existing_by_name: dict[tuple[str, str], str] = {}
     for dot in graph.dots().values():
         for name in (dot.name, *dot.aliases):
             existing_by_name.setdefault((dot.kind, name.lower()), dot.id)
-    for item in data["new_dots"]:
-        if not isinstance(item, dict):
-            continue
+
+    def new_dot(item: dict[str, Any]) -> None:
         temp = _clean_str(item.get("id"))
         kind = _clean_str(item.get("kind")).lower()
         name = _clean_str(item.get("name"))
         if not temp or not name or kind not in DOT_KINDS:
             report.dropped.append(f"new dot {item!r}: needs id, name and a known kind")
-            continue
+            return
         if kind == "character":
             # People are engine agents; only ones you've met get dots.
-            if resolve(temp) is None:
+            person = resolve(temp) or resolve(name)
+            if person is None:
                 report.dropped.append(f"new person {name!r}: not someone you've met")
-            continue
+            else:
+                id_map[temp] = person
+            return
         if graph.has_dot(temp):
             id_map[temp] = graph.resolve(temp)
-            continue
+            return
         same = existing_by_name.get((kind, name.lower()))
         if same is not None:
             id_map[temp] = same
-            continue
-        aliases = [a for a in item.get("aliases") or [] if isinstance(a, str)]
+            return
         dot = graph.add_dot(
-            kind, name, aliases=aliases, note=_clean_str(item.get("note")), turn=turn
+            kind,
+            name,
+            aliases=_str_list(item.get("aliases")),
+            note=_clean_str(item.get("note")),
+            turn=turn,
         )
         id_map[temp] = dot.id
         existing_by_name[(kind, name.lower())] = dot.id
         report.dots_added += 1
 
+    each("new_dots", "new dot", new_dot)
+
     # -- merges ---------------------------------------------------------------
-    for item in data["merges"]:
-        if not isinstance(item, dict):
-            continue
+    def merge(item: dict[str, Any]) -> None:
         source, target = resolve(item.get("from")), resolve(item.get("into"))
         if source is None or target is None:
             report.dropped.append(f"merge {item!r}: unknown dot")
-            continue
-        try:
-            graph.merge_dots(source, target, turn=turn)
-            report.merges += 1
-        except ValueError as exc:
-            report.dropped.append(f"merge {item!r}: {exc}")
+            return
+        graph.merge_dots(source, target, turn=turn)
+        report.merges += 1
 
-    dots = graph.dots()
-
-    def checked_turns(raw_turns: Any) -> list[int]:
-        return [t for t in _int_list(raw_turns) if t in batch_turns]
+    each("merges", "merge", merge)
 
     # -- memories -------------------------------------------------------------
     replaced = graph.replaced_ids()
-    for item in data["memories"]:
-        if not isinstance(item, dict):
-            continue
+
+    def memory(item: dict[str, Any]) -> None:
         text = _clean_str(item.get("text"))
         kind = _clean_str(item.get("kind")).lower()
         if not text or kind not in MEMORY_KINDS:
             report.dropped.append(f"memory {text!r}: needs text and a known kind")
-            continue
+            return
         turns = checked_turns(item.get("turns"))
         if not turns:
             report.dropped.append(f"memory {text!r}: cites no turn from these notes")
-            continue
+            return
         about: list[str] = []
-        for raw_id in item.get("about") or []:
+        for raw_id in _str_list(item.get("about")):
             real = resolve(raw_id)
             if real is None:
                 report.dropped.append(f"link {raw_id!r} on {text!r}: unknown id")
             elif real not in about:
                 about.append(real)
-        dots = graph.dots()
-        if not _matches_turns(text, about, turns, batch, dots):
+        if not _matches_turns(text, about, turns, batch, graph.dots()):
             report.dropped.append(f"memory {text!r}: nothing in turns {turns} matches")
-            continue
+            return
         told_by = resolve(item.get("told_by")) if kind == "told" else None
         replaces = _clean_str(item.get("replaces")) or None
         if replaces is not None:
@@ -550,14 +653,15 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             replaced.add(replaces)
         report.memories_added += 1
 
+    each("memories", "memory", memory)
+
     # -- relationships (feels memories + stances) -------------------------------
-    for item in data["relationships"]:
-        if not isinstance(item, dict):
-            continue
-        person = resolve(item.get("id"))
-        if person is None or graph.dots()[person].kind != "character":
+    def relationship(item: dict[str, Any]) -> None:
+        person = resolve(item.get("id")) or resolve(item.get("name"))
+        dot = graph.get_dot(person) if person is not None else None
+        if dot is None or dot.kind != "character":
             report.dropped.append(f"relationship {item!r}: not someone you've met")
-            continue
+            return
         turns = checked_turns(item.get("turns"))
         if not turns:
             # Fall back to the latest turn they were part of.
@@ -569,7 +673,7 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             turns = [max(theirs)] if theirs else []
         if not turns:
             report.dropped.append(f"relationship with {person!r}: not in these notes")
-            continue
+            return
         change = clamp_change(_importance(item.get("change"), 0))
         reason = _clean_str(item.get("reason"))
         if change != 0 and reason:
@@ -588,19 +692,21 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             graph.set_stance(person, stance, turn=turn)
             report.stances_set += 1
 
+    each("relationships", "relationship", relationship)
+
     # -- event notes ------------------------------------------------------------
-    dots = graph.dots()
-    for item in data["event_notes"]:
-        if not isinstance(item, dict):
-            continue
+    def event_note(item: dict[str, Any]) -> None:
         event = resolve(item.get("id"))
         note = _clean_str(item.get("note"))
-        if event is None or dots.get(event) is None or dots[event].kind != "event" or not note:
+        dot = graph.get_dot(event) if event is not None else None
+        if dot is None or dot.kind != "event" or not note:
             report.dropped.append(f"event note {item!r}: needs a known event and a note")
-            continue
-        if note != dots[event].note:
+            return
+        if note != dot.note:
             graph.update_dot(event, turn=turn, note=note)
             report.event_notes += 1
+
+    each("event_notes", "event note", event_note)
     return report
 
 

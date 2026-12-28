@@ -226,6 +226,8 @@ def test_failing_ai_call_keeps_notes_unfiled():
 def test_parse_writer_reply():
     assert parse_writer_reply('```json\n{"memories": []}\n```')["memories"] == []
     assert parse_writer_reply('Sure! {"new_dots": []} Hope that helps.')["merges"] == []
+    one = parse_writer_reply('{"memories": {"text": "Hi.", "kind": "did", "turns": [1]}}')
+    assert one["memories"] == [{"text": "Hi.", "kind": "did", "turns": [1]}]
     for bad in ("", "[1, 2]", "{not json", '{"memories": "lots"}'):
         with pytest.raises(ValueError):
             parse_writer_reply(bad)
@@ -524,3 +526,88 @@ def test_prompt_shows_recent_memories_so_they_are_not_saved_again():
     assert "Grixa chanted the scoreboard (5)." not in prompt  # too old
     assert "far mill burned" not in prompt  # not about anyone or anything here
     assert "Fold repeats into one memory" in prompt
+
+
+def test_almost_right_replies_never_break_filing():
+    """Odd shapes from a cheap model: each bad item is dropped, good ones still filed."""
+    module = _module(FakeWriter())
+    _say(module, 1, 4, "Kai, where is the key?")
+    _see(module, 5, "Kai hands Mira a rusty key.")
+    data = parse_writer_reply(
+        _reply(
+            new_dots=[
+                {"id": "new_1", "kind": "thing", "name": "Rusty key", "aliases": "the key"},
+                {"id": "new_2", "kind": "thing", "name": ["not", "a", "string"]},
+                {"id": "new_3", "kind": "place", "name": "Cellar", "aliases": [1, None, "cellar"]},
+                "just a string",
+                {"id": "new_4", "kind": "character", "name": "Kai"},
+            ],
+            memories=[
+                {
+                    "text": "Kai gave you the rusty key.",
+                    "kind": "saw",
+                    "about": "Kai",
+                    "turns": "5",
+                },
+                {
+                    "text": "Kai handed you the key by the cellar.",
+                    "kind": "SAW",
+                    "about": ["new_3", 7],
+                    "turns": [5.0],
+                    "importance": "7.6",
+                },
+                {
+                    "text": "You asked about the key.",
+                    "kind": "did",
+                    "turns": [4],
+                    "importance": "very",
+                },
+                {"text": None, "kind": "did", "turns": [4]},
+                {
+                    "text": "Kai told you the key is old.",
+                    "kind": "told",
+                    "turns": [5],
+                    "told_by": "Kai",
+                    "about": ["new_4", "new_1"],
+                },
+                {
+                    "text": "Kai handed over the key.",
+                    "kind": "knows",
+                    "turns": [5],
+                    "replaces": ["m_1"],
+                },
+            ],
+            relationships=[
+                {"name": "Kai", "change": "1", "reason": "Kai helped you find the key."},
+                {"id": None, "change": 2, "reason": "Nobody."},
+                {"id": "agent_kai", "change": float("nan"), "stance": ["helpful"]},
+            ],
+            event_notes={"id": "new_3", "note": "not an event"},
+            merges=[{"from": "new_1"}, ["new_1", "new_3"]],
+        ).replace("NaN", "null")
+    )
+    report = apply_writer_reply(module.graph, data, _batch(module))
+    graph = module.graph
+    texts = [m.text for m in graph.memories]
+    assert texts == [
+        "Kai gave you the rusty key.",
+        "Kai handed you the key by the cellar.",
+        "You asked about the key.",
+        "Kai told you the key is old.",
+        "Kai handed over the key.",
+        "Kai helped you find the key.",
+    ]
+    by_text = {m.text: m for m in graph.memories}
+    assert by_text["Kai gave you the rusty key."].about == ("agent_kai",)  # name -> id
+    assert by_text["Kai handed you the key by the cellar."].importance == 8
+    assert by_text["Kai handed you the key by the cellar."].turns == (5,)
+    assert by_text["You asked about the key."].importance == 4  # default
+    assert by_text["Kai told you the key is old."].told_by == "agent_kai"
+    assert by_text["Kai handed over the key."].replaces is None
+    dots = {d.name: d for d in graph.dots().values()}
+    assert dots["Rusty key"].aliases == ("the key",)  # not split into letters
+    assert dots["Cellar"].aliases == ("cellar",)
+    assert set(dots) == {"Rusty key", "Cellar", "Kai"}
+    rel = graph.relationship("agent_kai")
+    assert rel is not None and rel.score == 1
+    assert report.dropped  # the bad items were reported, nothing raised
