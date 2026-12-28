@@ -10,7 +10,7 @@ The only mutable part is the usage record per memory (``last_used_turn``,
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from campaign_rpg_engine.memory_modules.affinity_ladder import clamp_affinity
@@ -83,6 +83,15 @@ class Stance:
     turn: int
 
 
+@dataclass(frozen=True)
+class Merge:
+    """Dot ``from_id`` turned out to be the same as ``into_id`` (places, things, events)."""
+
+    from_id: str
+    into_id: str
+    turn: int
+
+
 @dataclass
 class Usage:
     last_used_turn: int = 0
@@ -107,6 +116,7 @@ class Graph:
     _dot_updates: list[DotUpdate] = field(default_factory=list)
     _memories: list[GraphMemory] = field(default_factory=list)
     _stances: list[Stance] = field(default_factory=list)
+    _merges: list[Merge] = field(default_factory=list)
     _usage: dict[str, Usage] = field(default_factory=dict)
     _next_id: int = 1
     # Lookup helpers (rebuilt on load; not saved).
@@ -126,7 +136,22 @@ class Graph:
     @property
     def version(self) -> int:
         """Grows by one with every added entry (used to know when to re-pick the desk)."""
-        return len(self._dots) + len(self._dot_updates) + len(self._memories) + len(self._stances)
+        return (
+            len(self._dots)
+            + len(self._dot_updates)
+            + len(self._memories)
+            + len(self._stances)
+            + len(self._merges)
+        )
+
+    def resolve(self, dot_id: str) -> str:
+        """Follow merges: the id a (possibly merged-away) dot now lives under."""
+        seen: set[str] = set()
+        merged = {m.from_id: m.into_id for m in self._merges}
+        while dot_id in merged and dot_id not in seen:
+            seen.add(dot_id)
+            dot_id = merged[dot_id]
+        return dot_id
 
     def dots(self) -> dict[str, Dot]:
         """Current dots by id, with their updates applied."""
@@ -146,6 +171,24 @@ class Graph:
                 aliases=tuple(aliases),
                 note=dot.note if update.note is None else update.note,
                 created_turn=dot.created_turn,
+            )
+        for merge in self._merges:
+            old = result.pop(merge.from_id, None)
+            target_id = self.resolve(merge.into_id)
+            target = result.get(target_id)
+            if old is None or target is None:
+                continue
+            aliases = list(target.aliases)
+            for alias in (old.name, *old.aliases):
+                if alias and alias not in aliases and alias != target.name:
+                    aliases.append(alias)
+            result[target_id] = Dot(
+                id=target.id,
+                kind=target.kind,
+                name=target.name,
+                aliases=tuple(aliases),
+                note=target.note or old.note,
+                created_turn=target.created_turn,
             )
         self._dots_view = result
         return dict(result)
@@ -169,9 +212,16 @@ class Graph:
         return {memory.replaces for memory in self._memories if memory.replaces}
 
     def active_memories(self) -> list[GraphMemory]:
-        """Memories not replaced by a newer impression."""
+        """Memories not replaced by a newer impression (links follow merges)."""
         replaced = self.replaced_ids()
-        return [memory for memory in self._memories if memory.id not in replaced]
+        active = [memory for memory in self._memories if memory.id not in replaced]
+        if not self._merges:
+            return active
+        out: list[GraphMemory] = []
+        for memory in active:
+            about = tuple(dict.fromkeys(self.resolve(d) for d in memory.about))
+            out.append(memory if about == memory.about else replace(memory, about=about))
+        return out
 
     def usage(self, memory_id: str) -> Usage:
         return self._usage.get(memory_id) or Usage()
@@ -300,7 +350,7 @@ class Graph:
         turn_list = tuple(int(t) for t in turns)
         if not turn_list:
             raise ValueError("A memory needs the session turn(s) it came from.")
-        about_ids = tuple(dict.fromkeys(str(a) for a in about))
+        about_ids = tuple(dict.fromkeys(self.resolve(str(a)) for a in about))
         unknown = [dot_id for dot_id in about_ids if not self.has_dot(dot_id)]
         if unknown:
             raise ValueError(f"Unknown dot id(s) {unknown!r}.")
@@ -335,6 +385,24 @@ class Graph:
         self._stances.append(stance)
         return stance
 
+    def merge_dots(self, from_id: str, into_id: str, *, turn: int) -> Merge:
+        """Record that two place/thing/event dots are the same. Characters never merge."""
+        current = self.dots()
+        source = current.get(from_id)
+        target = current.get(self.resolve(into_id))
+        if source is None or target is None:
+            raise ValueError(f"Can't merge {from_id!r} into {into_id!r}: unknown dot.")
+        if source.id == target.id:
+            raise ValueError("Can't merge a dot into itself.")
+        if source.kind == "character" or target.kind == "character":
+            raise ValueError("Characters can't be merged (they use engine ids).")
+        if source.kind != target.kind:
+            raise ValueError(f"Can't merge a {source.kind} into a {target.kind}.")
+        merge = Merge(from_id=source.id, into_id=target.id, turn=int(turn))
+        self._merges.append(merge)
+        self._dots_view = None
+        return merge
+
     def mark_used(self, memory_id: str, turn: int, *, relevant: bool) -> None:
         """Record that the desk picked this memory (relevant = picked for the here and now)."""
         usage = self._usage.setdefault(memory_id, Usage())
@@ -353,6 +421,9 @@ class Graph:
             "dot_updates": [_update_to_dict(u) for u in self._dot_updates],
             "memories": [_memory_to_dict(m) for m in self._memories],
             "stances": [{"about": s.about, "text": s.text, "turn": s.turn} for s in self._stances],
+            "merges": [
+                {"from": m.from_id, "into": m.into_id, "turn": m.turn} for m in self._merges
+            ],
             "usage": {
                 memory_id: {"last_used_turn": u.last_used_turn, "times_used": u.times_used}
                 for memory_id, u in sorted(self._usage.items())
@@ -366,6 +437,10 @@ class Graph:
         graph._dots = [_dot_from_dict(item) for item in data.get("dots") or []]
         graph._dot_updates = [_update_from_dict(item) for item in data.get("dot_updates") or []]
         graph._memories = [_memory_from_dict(item) for item in data.get("memories") or []]
+        graph._merges = [
+            Merge(from_id=str(m["from"]), into_id=str(m["into"]), turn=int(m.get("turn") or 0))
+            for m in data.get("merges") or []
+        ]
         graph._stances = [
             Stance(about=str(s["about"]), text=str(s.get("text") or ""), turn=int(s["turn"]))
             for s in data.get("stances") or []

@@ -176,3 +176,28 @@ def test_old_state_without_graph_loads_empty():
     module.restore_state({"notebook": []})
     assert module.graph.version == 0
     assert module.graph.memories == ()
+
+
+def test_merges_join_two_dots_without_editing_them():
+    graph = _graph()
+    north = graph.add_dot("event", "The northern war", note="Fighting up north.").id
+    memory = graph.add_memory(
+        "The northern war reached Ashford.", "told", about=[north], turns=[9], importance=6
+    )
+    before = graph.export_state()["dots"]
+    graph.merge_dots(north, "event_1", turn=10)
+
+    dots = graph.dots()
+    assert north not in dots
+    assert "The northern war" in dots["event_1"].aliases
+    assert graph.resolve(north) == "event_1"
+    assert graph.active_memories()[-1].about == ("event_1",)
+    assert graph.get_memory(memory.id).about == (north,)  # stored entry untouched
+    assert graph.export_state()["dots"] == before
+    # New links to the old id land on the merged dot.
+    later = graph.add_memory("It ended.", "saw", about=[north], turns=[11], importance=5)
+    assert later.about == ("event_1",)
+    assert Graph.from_state(graph.export_state()).dots() == dots
+    with pytest.raises(ValueError, match="Characters"):
+        graph.add_dot("character", "Lina", dot_id="agent_lina")
+        graph.merge_dots("agent_lina", "agent_kai", turn=12)
