@@ -3,6 +3,7 @@ pathfinding.py
 
 V0.6.0a — BFS pathfinding with movement blocking (5e: 8-way, cost 1 per step).
 V0.7.1 — tie-break collinear moves to stay on the shared row/column.
+2.0.2 — no diagonal squeeze between two blocked corners.
 """
 
 from __future__ import annotations
@@ -10,7 +11,12 @@ from __future__ import annotations
 from collections import deque
 
 from campaign_rpg_engine.area import Area
-from campaign_rpg_engine.occupancy import NEIGHBOR_DELTAS, is_tile_enterable, resolve_standable_goal
+from campaign_rpg_engine.occupancy import (
+    NEIGHBOR_DELTAS,
+    can_step,
+    is_tile_enterable,
+    resolve_standable_goal,
+)
 
 
 def _path_neighbor_priority(
@@ -116,7 +122,7 @@ def find_path(
         for neighbor in _sorted_neighbors(current, standable, start):
             if neighbor in parents:
                 continue
-            if not is_tile_enterable(area, neighbor, mover_id):
+            if not can_step(area, current, neighbor, mover_id):
                 continue
             parents[neighbor] = current
             queue.append(neighbor)

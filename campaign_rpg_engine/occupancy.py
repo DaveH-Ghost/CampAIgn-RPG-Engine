@@ -81,6 +81,46 @@ def is_tile_enterable(
     return True
 
 
+def _object_blocks_tile(area: Area, position: tuple[int, int], mover_id: str) -> bool:
+    """True when a wall or blocking object (not a person) is on *position* for *mover_id*."""
+    if not area.is_valid_position(position):
+        return True
+    return any(_entity_blocks_for_mover(obj, mover_id) for obj in objects_at(area, position))
+
+
+def diagonal_squeeze_blocked(
+    area: Area,
+    from_pos: tuple[int, int],
+    to_pos: tuple[int, int],
+    mover_id: str,
+) -> bool:
+    """
+    True when a diagonal step from *from_pos* to *to_pos* slips between two blocked corners.
+
+    Both tiles beside the step (same row as one end, same column as the other) must hold
+    a wall or blocking object. People never close a corner: you can step past them.
+    """
+    fx, fy = from_pos
+    tx, ty = to_pos
+    if fx == tx or fy == ty:
+        return False
+    return _object_blocks_tile(area, (tx, fy), mover_id) and _object_blocks_tile(
+        area, (fx, ty), mover_id
+    )
+
+
+def can_step(
+    area: Area,
+    from_pos: tuple[int, int],
+    to_pos: tuple[int, int],
+    mover_id: str,
+) -> bool:
+    """True if *mover_id* may take one grid step from *from_pos* onto *to_pos*."""
+    if not is_tile_enterable(area, to_pos, mover_id):
+        return False
+    return not diagonal_squeeze_blocked(area, from_pos, to_pos, mover_id)
+
+
 def resolve_standable_goal(
     area: Area,
     goal: tuple[int, int],
@@ -189,6 +229,8 @@ def _frontier_blocker(
         for dx, dy in NEIGHBOR_DELTAS:
             neighbor = (current[0] + dx, current[1] + dy)
             if not area.is_valid_position(neighbor) or neighbor in reachable:
+                continue
+            if diagonal_squeeze_blocked(area, current, neighbor, mover_id):
                 continue
             if not is_tile_enterable(area, neighbor, mover_id):
                 if ignore_tiles is not None and neighbor in ignore_tiles:

@@ -205,8 +205,8 @@ def _caged_area():
     hero.position = (0, 4)
     area.objects = [
         Object(id="obj_bars_01", name="Iron bars", description="", position=(3, 0), height=2),
-        Object(id="obj_bars_02", name="Iron bars", description="", position=(4, 2)),
-        Object(id="obj_door_01", name="Cage door", description="", position=(3, 2)),
+        Object(id="obj_bars_02", name="Iron bars", description="", position=(3, 2)),
+        Object(id="obj_door_01", name="Cage door", description="", position=(4, 2)),
     ]
     from campaign_rpg_engine.agent import Agent
 
