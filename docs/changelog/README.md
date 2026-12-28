@@ -8,7 +8,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ## Unreleased
 
-Nothing yet.
+- **Area events can carry a fact mark and who they're about.** `Session.emit_area_event(text, fact=True, about=[...])` (and `broadcast_area_event`) mark an event as an engine fact (something that certainly happened, e.g. "Goblin 3 downed Bran") and list the agents it concerns (by id or name, stored as ids). Both go into each recipient's `WitnessedEvent` (`fact`, `about`), into `Area.recent_events` (`AreaEventRecord.fact` / `.about`), into the `area_event` session event, and through save/load. Both are optional; existing memory modules ignore them, and saves without them load as before. Groundwork for Affinity 3.
 
 ---
 

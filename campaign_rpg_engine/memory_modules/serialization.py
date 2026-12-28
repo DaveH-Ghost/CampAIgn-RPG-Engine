@@ -57,13 +57,18 @@ def deserialize_turn_record(data: dict[str, Any]) -> TurnRecord:
 
 def serialize_witnessed_event(event: WitnessedEvent) -> dict[str, Any]:
     x, y = event.actor_position
-    return {
+    data: dict[str, Any] = {
         "session_turn": event.session_turn,
         "actor_id": event.actor_id,
         "actor_name": event.actor_name,
         "text": event.text,
         "actor_position": [x, y],
     }
+    if event.fact:
+        data["fact"] = True
+    if event.about:
+        data["about"] = list(event.about)
+    return data
 
 
 def deserialize_witnessed_event(data: dict[str, Any]) -> WitnessedEvent:
@@ -74,6 +79,8 @@ def deserialize_witnessed_event(data: dict[str, Any]) -> WitnessedEvent:
         actor_name=data["actor_name"],
         text=data["text"],
         actor_position=(int(pos[0]), int(pos[1])),
+        fact=bool(data.get("fact", False)),
+        about=tuple(str(item) for item in data.get("about") or ()),
     )
 
 

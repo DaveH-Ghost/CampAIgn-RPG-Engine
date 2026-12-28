@@ -386,9 +386,17 @@ class Session:
         text: str,
         *,
         agent_ids: Sequence[str] | None = None,
+        fact: bool = False,
+        about: Sequence[str] | None = None,
     ) -> SessionResult:
         """
         Emit a narrator/GM event into agent memory.
+
+        *fact* marks an engine fact: something that certainly happened (for
+        plugin outcomes such as "Goblin 3 downed Bran"). *about* lists the agents
+        the event concerns (by id or name; stored as ids). Both are optional and
+        carried into each recipient's ``WitnessedEvent``; memory modules that
+        don't use them ignore them.
 
         When *agent_ids* is omitted or empty, all agents in the **active area**
         receive the event and it is appended to that area's ``recent_events``.
@@ -399,6 +407,17 @@ class Session:
         cleaned = text.strip()
         if not cleaned:
             return SessionResult(ok=False, message="Event text cannot be empty.")
+
+        about_ids: list[str] = []
+        for raw_id in about or ():
+            key = raw_id.strip()
+            if not key:
+                continue
+            about_agent = self.get_agent(key)
+            if about_agent is None:
+                return SessionResult(ok=False, message=f"Agent {key!r} not found.")
+            if about_agent.id not in about_ids:
+                about_ids.append(about_agent.id)
 
         broadcast = not agent_ids
         if broadcast:
@@ -429,6 +448,8 @@ class Session:
             record = self.area.append_area_event(
                 session_turn=session_turn,
                 text=cleaned,
+                fact=fact,
+                about=about_ids,
             )
             session_turn = record.session_turn
 
@@ -438,6 +459,8 @@ class Session:
             session_turn=session_turn,
             text=cleaned,
             agents=recipients,
+            fact=fact,
+            about=about_ids,
         )
 
         self._emit_event(
@@ -445,6 +468,8 @@ class Session:
             text=cleaned,
             broadcast=broadcast,
             agent_ids=list(agent_ids) if agent_ids else None,
+            fact=fact,
+            about=about_ids,
         )
 
         if broadcast:

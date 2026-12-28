@@ -21,6 +21,10 @@ class WitnessedEvent:
     actor_name: str
     text: str
     actor_position: tuple[int, int]
+    """True when the engine or a plugin states this certainly happened (an engine fact)."""
+    fact: bool = False
+    """Agent ids this event is about (optional; empty when not given)."""
+    about: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

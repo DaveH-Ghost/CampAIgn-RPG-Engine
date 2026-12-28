@@ -180,10 +180,7 @@ def deserialize_area(area_id: str, data: dict[str, Any]) -> Area:
         area.add_object(deserialize_object(obj_data))
     for decor_data in data.get("decorations", []):
         area.decorations.append(deserialize_decoration(decor_data))
-    area._recent_events = [
-        AreaEventRecord(session_turn=int(ev["session_turn"]), text=ev["text"])
-        for ev in data.get("recent_events", [])
-    ]
+    area._recent_events = [AreaEventRecord.from_dict(ev) for ev in data.get("recent_events", [])]
     return area
 
 

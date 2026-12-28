@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from campaign_rpg_engine.agent import Agent
@@ -306,12 +307,21 @@ class Area:
         """Recent area-wide GM/narrator events (oldest first)."""
         return list(self._recent_events)
 
-    def append_area_event(self, *, session_turn: int, text: str) -> AreaEventRecord:
+    def append_area_event(
+        self,
+        *,
+        session_turn: int,
+        text: str,
+        fact: bool = False,
+        about: Sequence[str] = (),
+    ) -> AreaEventRecord:
         """Append a room-wide event; evict oldest when over capacity."""
         cleaned = text.strip()
         if not cleaned:
             raise ValueError("Area event text cannot be empty.")
-        record = AreaEventRecord(session_turn=session_turn, text=cleaned)
+        record = AreaEventRecord(
+            session_turn=session_turn, text=cleaned, fact=fact, about=tuple(about)
+        )
         self._recent_events.append(record)
         overflow = len(self._recent_events) - self._max_recent_events
         if overflow > 0:

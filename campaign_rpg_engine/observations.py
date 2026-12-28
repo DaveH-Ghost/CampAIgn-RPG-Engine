@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area
 from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID, AREA_EVENT_ACTOR_NAME
@@ -105,11 +107,15 @@ def broadcast_area_event(
     session_turn: int,
     text: str,
     agents: list[Agent],
+    fact: bool = False,
+    about: Sequence[str] = (),
 ) -> None:
     """
     Record an area event in the given agents' memory modules.
 
     Uses a pseudo-actor so area events are distinct from agent passive_result.
+    *fact* marks an engine fact (this certainly happened); *about* lists the
+    agent ids the event concerns. Memory modules that don't use them ignore them.
     """
     if not agents:
         return
@@ -120,6 +126,8 @@ def broadcast_area_event(
         actor_name=AREA_EVENT_ACTOR_NAME,
         text=text,
         actor_position=(-1, -1),
+        fact=fact,
+        about=tuple(about),
     )
     for agent in agents:
         agent.memory.record_observation(event, observer_id=agent.id)

@@ -194,3 +194,103 @@ def test_emit_area_event_fires_session_event():
         assert seen[0]["broadcast"] is True
     finally:
         clear_event_listeners_for_tests()
+
+
+def _two_agent_session() -> tuple[Session, object, object]:
+    session = Session.from_default()
+    session.create_agent(name="Goblin", position=(0, 0), personality="Grumpy.")
+    explorer = session.get_agent("Explorer")
+    goblin = session.get_agent("Goblin")
+    assert explorer is not None and goblin is not None
+    return session, explorer, goblin
+
+
+def _pending_events(agent) -> list:
+    return list(agent.memory.module._pending)
+
+
+def test_area_event_fact_and_about_reach_witnessed_event():
+    session, explorer, goblin = _two_agent_session()
+    result = session.emit_area_event(
+        "Goblin downed Explorer.", fact=True, about=["Goblin", explorer.id]
+    )
+    assert result.ok
+    for agent in (explorer, goblin):
+        (event,) = _pending_events(agent)
+        assert event.fact is True
+        assert event.about == (goblin.id, explorer.id)
+    (record,) = session.area.recent_events
+    assert record.fact is True
+    assert record.about == (goblin.id, explorer.id)
+
+
+def test_area_event_defaults_have_no_fact_or_about():
+    session, explorer, _goblin = _two_agent_session()
+    session.emit_area_event("Rain falls.")
+    (event,) = _pending_events(explorer)
+    assert event.fact is False
+    assert event.about == ()
+    snap = session.snapshot()
+    assert snap["areas"][DEFAULT_AREA_ID]["recent_events"] == [
+        {"session_turn": 0, "text": "Rain falls."}
+    ]
+
+
+def test_area_event_fact_on_targeted_event():
+    session, explorer, goblin = _two_agent_session()
+    result = session.emit_area_event("You took the key.", agent_ids=["Goblin"], fact=True)
+    assert result.ok
+    (event,) = _pending_events(goblin)
+    assert event.fact is True
+    assert _pending_events(explorer) == []
+
+
+def test_area_event_unknown_about_agent_fails():
+    session, explorer, _goblin = _two_agent_session()
+    result = session.emit_area_event("Hello.", about=["agent_missing"])
+    assert not result.ok
+    assert _pending_events(explorer) == []
+    assert session.area.recent_events == []
+
+
+def test_area_event_fact_text_renders_like_any_area_event():
+    """Old memory modules ignore the extras: the text shows up exactly as before."""
+    session, explorer, _goblin = _two_agent_session()
+    session.emit_area_event("The door opens.", fact=True, about=[explorer.id])
+    assert "The door opens." in explorer.memory.render_prompt_block(explorer, session.area)
+
+
+def test_area_event_fact_and_about_survive_save_and_load():
+    from campaign_rpg_engine.session_persistence import build_save_snapshot
+
+    session, explorer, goblin = _two_agent_session()
+    session.emit_area_event("Goblin took the key.", fact=True, about=[goblin.id])
+    restored = Session.from_snapshot(build_save_snapshot(session))
+
+    (record,) = restored.area.recent_events
+    assert record.fact is True
+    assert record.about == (goblin.id,)
+    restored_explorer = restored.get_agent(explorer.id)
+    (event,) = _pending_events(restored_explorer)
+    assert event.fact is True
+    assert event.about == (goblin.id,)
+    snap = restored.snapshot()
+    assert snap["areas"][DEFAULT_AREA_ID]["recent_events"] == [
+        {"session_turn": 0, "text": "Goblin took the key.", "fact": True, "about": [goblin.id]}
+    ]
+
+
+def test_area_event_listener_gets_fact_and_about():
+    from campaign_rpg_engine import clear_event_listeners_for_tests, register_event_listener
+
+    session, explorer, _goblin = _two_agent_session()
+    seen = []
+    register_event_listener(
+        "area_event", lambda s, **payload: seen.append(payload), plugin_id="test_fact_about"
+    )
+    try:
+        session.emit_area_event("Boom.", fact=True, about=[explorer.id])
+    finally:
+        clear_event_listeners_for_tests()
+    assert seen[0]["fact"] is True
+    assert seen[0]["about"] == [explorer.id]

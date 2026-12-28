@@ -85,7 +85,7 @@ Returns **`AreaTemplateMutationResult`** from `spawn_area_from_template`.
 | `set_active_area(area_id)` | Switch GM edit scope |
 | `get_area_for_agent(agent)` | Resolve agent's area |
 | `transfer_agent(agent_id, dest_area_id, position)` | Move agent between areas |
-| `emit_area_event(text, agent_ids=None)` | GM narration → agent memory |
+| `emit_area_event(text, agent_ids=None, fact=False, about=None)` | GM narration → agent memory; `fact` marks an engine fact, `about` lists agents it concerns |
 
 ---
 

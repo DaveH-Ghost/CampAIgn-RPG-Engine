@@ -137,9 +137,7 @@ def serialize_area_block(
             serialize_object(o, include_private=include_private) for o in area.get_objects()
         ],
         "decorations": [serialize_decoration(d) for d in area.decorations],
-        "recent_events": [
-            {"session_turn": event.session_turn, "text": event.text} for event in area.recent_events
-        ],
+        "recent_events": [event.to_dict() for event in area.recent_events],
     }
 
 
@@ -223,9 +221,7 @@ def build_area_snapshot(
             serialize_object(o, include_private=include_private) for o in area.get_objects()
         ],
         "decorations": [serialize_decoration(d) for d in area.decorations],
-        "recent_events": [
-            {"session_turn": event.session_turn, "text": event.text} for event in area.recent_events
-        ],
+        "recent_events": [event.to_dict() for event in area.recent_events],
     }
 
     if include_passive_vision and active_agent_id:
