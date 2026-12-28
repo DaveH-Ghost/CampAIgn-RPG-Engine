@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from campaign_rpg_engine.llm.token_estimate import estimate_prompt_tokens
+from campaign_rpg_engine.memory_modules.affinity_3.graph import Graph
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
 from campaign_rpg_engine.memory_modules.base import (
     MemoryObserveContext,
@@ -73,6 +74,7 @@ class Affinity3Module:
     desk_budget: int = DEFAULT_DESK_BUDGET
 
     _notebook: Notebook = field(default_factory=Notebook, repr=False)
+    _graph: Graph = field(default_factory=Graph, repr=False)
     _total_turns: int = field(default=0, repr=False)
     # Notebook index where the recent-turns part of the desk starts. Moves only
     # forward, in batches, so the prompt text (and its cache) stays the same
@@ -105,6 +107,11 @@ class Affinity3Module:
     @property
     def notebook(self) -> Notebook:
         return self._notebook
+
+    @property
+    def graph(self) -> Graph:
+        """Filed memories. Filled by the memory writer (Step 3) or by hand in tests."""
+        return self._graph
 
     @property
     def total_turns(self) -> int:
@@ -197,6 +204,7 @@ class Affinity3Module:
                     "total_turns": self._total_turns,
                     "recent_start": self._recent_start,
                     "notebook": self._notebook.export_state(),
+                    "graph": self._graph.export_state(),
                 }
             )
 
@@ -205,8 +213,10 @@ class Affinity3Module:
             budget = int(data.get("desk_budget", DEFAULT_DESK_BUDGET))
             validate_desk_budget(budget)
             notebook = Notebook.from_state(data.get("notebook") or [])
+            graph = Graph.from_state(data.get("graph"))
             self.desk_budget = budget
             self._notebook = notebook
+            self._graph = graph
             self._total_turns = int(data.get("total_turns") or 0)
             self._recent_start = min(int(data.get("recent_start") or 0), len(notebook))
 

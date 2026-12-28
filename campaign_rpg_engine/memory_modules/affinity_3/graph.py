@@ -1,0 +1,463 @@
+"""Affinity 3 graph: dots, memories and the relationship ledger (spec section 5).
+
+Append-only: dots, dot updates, memories and stances are only ever added.
+A change is a new entry (a dot update, a memory that ``replaces`` an older
+impression, a newer stance), so undo can go back to any earlier copy.
+
+The only mutable part is the usage record per memory (``last_used_turn``,
+``times_used``), which the desk keeps for fading.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from campaign_rpg_engine.memory_modules.affinity_ladder import clamp_affinity
+
+DOT_KINDS: tuple[str, ...] = ("character", "place", "thing", "event")
+MEMORY_KINDS: tuple[str, ...] = ("did", "saw", "told", "knows", "feels")
+IMPORTANCE_MIN = 1
+IMPORTANCE_MAX = 10
+CHANGE_MIN = -2
+CHANGE_MAX = 2
+
+
+def clamp_importance(value: int) -> int:
+    return max(IMPORTANCE_MIN, min(IMPORTANCE_MAX, int(value)))
+
+
+def clamp_change(value: int) -> int:
+    return max(CHANGE_MIN, min(CHANGE_MAX, int(value)))
+
+
+@dataclass(frozen=True)
+class Dot:
+    """A person, place, thing or event the character knows about."""
+
+    id: str
+    """Engine id for characters and objects; made by the memory system otherwise."""
+    kind: str
+    name: str
+    aliases: tuple[str, ...] = ()
+    note: str = ""
+    """One short line. For an event, also the grouped summary of its repeats."""
+    created_turn: int = 0
+
+
+@dataclass(frozen=True)
+class DotUpdate:
+    """A later change to a dot: a new note and/or more aliases."""
+
+    dot_id: str
+    turn: int
+    note: str | None = None
+    add_aliases: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class GraphMemory:
+    """One filed memory: a short second-person, past-tense sentence linking dots."""
+
+    id: str
+    text: str
+    kind: str
+    about: tuple[str, ...]
+    turns: tuple[int, ...]
+    """Session turns it came from (required)."""
+    importance: int
+    created_turn: int
+    told_by: str | None = None
+    change: int | None = None
+    """For ``feels``: relationship change -2..+2."""
+    replaces: str | None = None
+    """For ``knows``: the older impression this one replaces."""
+
+
+@dataclass(frozen=True)
+class Stance:
+    """A short stance toward a person ("rival, but respects her skill"). Newest wins."""
+
+    about: str
+    text: str
+    turn: int
+
+
+@dataclass
+class Usage:
+    last_used_turn: int = 0
+    times_used: int = 0
+
+
+@dataclass(frozen=True)
+class Relationship:
+    """Ledger view for one person: score, stance and the reasons behind the score."""
+
+    dot_id: str
+    score: int
+    stance: str
+    reasons: tuple[GraphMemory, ...]
+
+
+@dataclass
+class Graph:
+    """One character's filed memories. See the module docstring."""
+
+    _dots: list[Dot] = field(default_factory=list)
+    _dot_updates: list[DotUpdate] = field(default_factory=list)
+    _memories: list[GraphMemory] = field(default_factory=list)
+    _stances: list[Stance] = field(default_factory=list)
+    _usage: dict[str, Usage] = field(default_factory=dict)
+    _next_id: int = 1
+    # Lookup helpers (rebuilt on load; not saved).
+    _dot_ids: set[str] = field(default_factory=set, repr=False)
+    _memory_index: dict[str, int] = field(default_factory=dict, repr=False)
+    _dots_view: dict[str, Dot] | None = field(default=None, repr=False)
+
+    def _reindex(self) -> None:
+        self._dot_ids = {dot.id for dot in self._dots}
+        self._memory_index = {memory.id: i for i, memory in enumerate(self._memories)}
+        self._dots_view = None
+
+    # ------------------------------------------------------------------
+    # Reading
+    # ------------------------------------------------------------------
+
+    @property
+    def version(self) -> int:
+        """Grows by one with every added entry (used to know when to re-pick the desk)."""
+        return len(self._dots) + len(self._dot_updates) + len(self._memories) + len(self._stances)
+
+    def dots(self) -> dict[str, Dot]:
+        """Current dots by id, with their updates applied."""
+        if self._dots_view is not None:
+            return dict(self._dots_view)
+        result = {dot.id: dot for dot in self._dots}
+        for update in self._dot_updates:
+            dot = result[update.dot_id]
+            aliases = list(dot.aliases)
+            for alias in update.add_aliases:
+                if alias and alias not in aliases and alias != dot.name:
+                    aliases.append(alias)
+            result[dot.id] = Dot(
+                id=dot.id,
+                kind=dot.kind,
+                name=dot.name,
+                aliases=tuple(aliases),
+                note=dot.note if update.note is None else update.note,
+                created_turn=dot.created_turn,
+            )
+        self._dots_view = result
+        return dict(result)
+
+    def get_dot(self, dot_id: str) -> Dot | None:
+        return self.dots().get(dot_id)
+
+    def has_dot(self, dot_id: str) -> bool:
+        return dot_id in self._dot_ids
+
+    @property
+    def memories(self) -> tuple[GraphMemory, ...]:
+        """Every memory ever filed, oldest first (replaced ones included)."""
+        return tuple(self._memories)
+
+    def get_memory(self, memory_id: str) -> GraphMemory | None:
+        index = self._memory_index.get(memory_id)
+        return None if index is None else self._memories[index]
+
+    def replaced_ids(self) -> set[str]:
+        return {memory.replaces for memory in self._memories if memory.replaces}
+
+    def active_memories(self) -> list[GraphMemory]:
+        """Memories not replaced by a newer impression."""
+        replaced = self.replaced_ids()
+        return [memory for memory in self._memories if memory.id not in replaced]
+
+    def usage(self, memory_id: str) -> Usage:
+        return self._usage.get(memory_id) or Usage()
+
+    def stance_for(self, dot_id: str) -> str:
+        for stance in reversed(self._stances):
+            if stance.about == dot_id:
+                return stance.text
+        return ""
+
+    # ------------------------------------------------------------------
+    # Relationship ledger
+    # ------------------------------------------------------------------
+
+    def relationship(self, dot_id: str) -> Relationship | None:
+        """Ledger for a character dot, or None when there's nothing between you.
+
+        Score = sum of the ``feels`` changes about that person, clamped to
+        -10..+10. (Fading of small, old reasons comes with Step 4.)
+        """
+        reasons = tuple(
+            memory
+            for memory in self.active_memories()
+            if memory.kind == "feels" and memory.change is not None and dot_id in memory.about
+        )
+        stance = self.stance_for(dot_id)
+        if not reasons and not stance:
+            return None
+        score = clamp_affinity(sum(int(memory.change or 0) for memory in reasons))
+        return Relationship(dot_id=dot_id, score=score, stance=stance, reasons=reasons)
+
+    def relationship_ids(self) -> list[str]:
+        """Character dots that have a ledger entry (a reason or a stance)."""
+        ids: list[str] = []
+        dots = self.dots()
+        for memory in self._memories:
+            if memory.kind == "feels" and memory.change is not None:
+                ids.extend(dot_id for dot_id in memory.about if dot_id not in ids)
+        ids.extend(stance.about for stance in self._stances if stance.about not in ids)
+        return [dot_id for dot_id in ids if dots.get(dot_id) and dots[dot_id].kind == "character"]
+
+    # ------------------------------------------------------------------
+    # Adding (the only way to change the graph)
+    # ------------------------------------------------------------------
+
+    def new_id(self, prefix: str) -> str:
+        while True:
+            candidate = f"{prefix}_{self._next_id}"
+            self._next_id += 1
+            if not self.has_dot(candidate) and self.get_memory(candidate) is None:
+                return candidate
+
+    def add_dot(
+        self,
+        kind: str,
+        name: str,
+        *,
+        dot_id: str | None = None,
+        aliases: tuple[str, ...] | list[str] = (),
+        note: str = "",
+        turn: int = 0,
+    ) -> Dot:
+        """Add a dot. Characters and things should pass their engine id as *dot_id*."""
+        if kind not in DOT_KINDS:
+            raise ValueError(f"Unknown dot kind {kind!r} (expected one of {DOT_KINDS}).")
+        cleaned = (name or "").strip()
+        if not cleaned:
+            raise ValueError("A dot needs a name.")
+        resolved = (dot_id or "").strip() or self.new_id(kind)
+        if self.has_dot(resolved):
+            raise ValueError(f"Dot {resolved!r} already exists.")
+        dot = Dot(
+            id=resolved,
+            kind=kind,
+            name=cleaned,
+            aliases=tuple(a.strip() for a in aliases if a and a.strip()),
+            note=(note or "").strip(),
+            created_turn=int(turn),
+        )
+        self._dots.append(dot)
+        self._dot_ids.add(dot.id)
+        self._dots_view = None
+        return dot
+
+    def update_dot(
+        self,
+        dot_id: str,
+        *,
+        turn: int,
+        note: str | None = None,
+        add_aliases: tuple[str, ...] | list[str] = (),
+    ) -> DotUpdate:
+        """Give a dot a new note (e.g. an event's grouped summary) or more aliases."""
+        if not self.has_dot(dot_id):
+            raise ValueError(f"Unknown dot {dot_id!r}.")
+        update = DotUpdate(
+            dot_id=dot_id,
+            turn=int(turn),
+            note=None if note is None else note.strip(),
+            add_aliases=tuple(a.strip() for a in add_aliases if a and a.strip()),
+        )
+        self._dot_updates.append(update)
+        self._dots_view = None
+        return update
+
+    def add_memory(
+        self,
+        text: str,
+        kind: str,
+        *,
+        about: tuple[str, ...] | list[str],
+        turns: tuple[int, ...] | list[int],
+        importance: int,
+        created_turn: int | None = None,
+        told_by: str | None = None,
+        change: int | None = None,
+        replaces: str | None = None,
+        memory_id: str | None = None,
+    ) -> GraphMemory:
+        """File one memory. Importance and change are clamped; links must be known dots."""
+        if kind not in MEMORY_KINDS:
+            raise ValueError(f"Unknown memory kind {kind!r} (expected one of {MEMORY_KINDS}).")
+        cleaned = (text or "").strip()
+        if not cleaned:
+            raise ValueError("A memory needs text.")
+        turn_list = tuple(int(t) for t in turns)
+        if not turn_list:
+            raise ValueError("A memory needs the session turn(s) it came from.")
+        about_ids = tuple(dict.fromkeys(str(a) for a in about))
+        unknown = [dot_id for dot_id in about_ids if not self.has_dot(dot_id)]
+        if unknown:
+            raise ValueError(f"Unknown dot id(s) {unknown!r}.")
+        if told_by is not None and not self.has_dot(told_by):
+            raise ValueError(f"Unknown dot id {told_by!r} for told_by.")
+        if replaces is not None and self.get_memory(replaces) is None:
+            raise ValueError(f"Unknown memory {replaces!r} to replace.")
+        resolved = (memory_id or "").strip() or self.new_id("m")
+        if self.get_memory(resolved) is not None:
+            raise ValueError(f"Memory {resolved!r} already exists.")
+        memory = GraphMemory(
+            id=resolved,
+            text=cleaned,
+            kind=kind,
+            about=about_ids,
+            turns=turn_list,
+            importance=clamp_importance(importance),
+            created_turn=max(turn_list) if created_turn is None else int(created_turn),
+            told_by=told_by if kind == "told" else None,
+            change=clamp_change(change) if (kind == "feels" and change is not None) else None,
+            replaces=replaces,
+        )
+        self._memory_index[memory.id] = len(self._memories)
+        self._memories.append(memory)
+        return memory
+
+    def set_stance(self, dot_id: str, text: str, *, turn: int) -> Stance:
+        """Set the stance toward a person (replaces the old one; the old one is kept)."""
+        if not self.has_dot(dot_id):
+            raise ValueError(f"Unknown dot {dot_id!r}.")
+        stance = Stance(about=dot_id, text=(text or "").strip(), turn=int(turn))
+        self._stances.append(stance)
+        return stance
+
+    def mark_used(self, memory_id: str, turn: int, *, relevant: bool) -> None:
+        """Record that the desk picked this memory (relevant = picked for the here and now)."""
+        usage = self._usage.setdefault(memory_id, Usage())
+        usage.last_used_turn = int(turn)
+        if relevant:
+            usage.times_used += 1
+
+    # ------------------------------------------------------------------
+    # Save / load
+    # ------------------------------------------------------------------
+
+    def export_state(self) -> dict[str, Any]:
+        return {
+            "next_id": self._next_id,
+            "dots": [_dot_to_dict(dot) for dot in self._dots],
+            "dot_updates": [_update_to_dict(u) for u in self._dot_updates],
+            "memories": [_memory_to_dict(m) for m in self._memories],
+            "stances": [{"about": s.about, "text": s.text, "turn": s.turn} for s in self._stances],
+            "usage": {
+                memory_id: {"last_used_turn": u.last_used_turn, "times_used": u.times_used}
+                for memory_id, u in sorted(self._usage.items())
+            },
+        }
+
+    @classmethod
+    def from_state(cls, data: dict[str, Any] | None) -> Graph:
+        data = data or {}
+        graph = cls()
+        graph._dots = [_dot_from_dict(item) for item in data.get("dots") or []]
+        graph._dot_updates = [_update_from_dict(item) for item in data.get("dot_updates") or []]
+        graph._memories = [_memory_from_dict(item) for item in data.get("memories") or []]
+        graph._stances = [
+            Stance(about=str(s["about"]), text=str(s.get("text") or ""), turn=int(s["turn"]))
+            for s in data.get("stances") or []
+        ]
+        graph._usage = {
+            str(memory_id): Usage(
+                last_used_turn=int(u.get("last_used_turn") or 0),
+                times_used=int(u.get("times_used") or 0),
+            )
+            for memory_id, u in (data.get("usage") or {}).items()
+        }
+        graph._next_id = int(data.get("next_id") or 1)
+        graph._reindex()
+        return graph
+
+
+def _dot_to_dict(dot: Dot) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "id": dot.id,
+        "kind": dot.kind,
+        "name": dot.name,
+        "created_turn": dot.created_turn,
+    }
+    if dot.aliases:
+        data["aliases"] = list(dot.aliases)
+    if dot.note:
+        data["note"] = dot.note
+    return data
+
+
+def _dot_from_dict(data: dict[str, Any]) -> Dot:
+    return Dot(
+        id=str(data["id"]),
+        kind=str(data["kind"]),
+        name=str(data["name"]),
+        aliases=tuple(str(a) for a in data.get("aliases") or ()),
+        note=str(data.get("note") or ""),
+        created_turn=int(data.get("created_turn") or 0),
+    )
+
+
+def _update_to_dict(update: DotUpdate) -> dict[str, Any]:
+    data: dict[str, Any] = {"dot_id": update.dot_id, "turn": update.turn}
+    if update.note is not None:
+        data["note"] = update.note
+    if update.add_aliases:
+        data["add_aliases"] = list(update.add_aliases)
+    return data
+
+
+def _update_from_dict(data: dict[str, Any]) -> DotUpdate:
+    note = data.get("note")
+    return DotUpdate(
+        dot_id=str(data["dot_id"]),
+        turn=int(data["turn"]),
+        note=None if note is None else str(note),
+        add_aliases=tuple(str(a) for a in data.get("add_aliases") or ()),
+    )
+
+
+def _memory_to_dict(memory: GraphMemory) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "id": memory.id,
+        "text": memory.text,
+        "kind": memory.kind,
+        "about": list(memory.about),
+        "turns": list(memory.turns),
+        "importance": memory.importance,
+        "created_turn": memory.created_turn,
+    }
+    if memory.told_by is not None:
+        data["told_by"] = memory.told_by
+    if memory.change is not None:
+        data["change"] = memory.change
+    if memory.replaces is not None:
+        data["replaces"] = memory.replaces
+    return data
+
+
+def _memory_from_dict(data: dict[str, Any]) -> GraphMemory:
+    change = data.get("change")
+    told_by = data.get("told_by")
+    replaces = data.get("replaces")
+    return GraphMemory(
+        id=str(data["id"]),
+        text=str(data["text"]),
+        kind=str(data["kind"]),
+        about=tuple(str(a) for a in data.get("about") or ()),
+        turns=tuple(int(t) for t in data.get("turns") or ()),
+        importance=clamp_importance(int(data.get("importance") or IMPORTANCE_MIN)),
+        created_turn=int(data.get("created_turn") or 0),
+        told_by=None if told_by is None else str(told_by),
+        change=None if change is None else clamp_change(int(change)),
+        replaces=None if replaces is None else str(replaces),
+    )
