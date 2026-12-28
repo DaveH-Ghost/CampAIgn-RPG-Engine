@@ -6,7 +6,9 @@ planning folder. Each character has
 - a **notebook**: everything it did, saw and was told, word for word, stamped
   with the session turn, only ever added to (:mod:`.notebook`);
 - a **graph** of filed memories: dots, memories and the relationship ledger
-  (:mod:`.graph`; filled by the memory writer, which is not built yet);
+  (:mod:`.graph`), filled by the **memory writer** (:mod:`.writer`): one
+  background AI call every ``writer_interval`` own turns, or sooner when
+  unfiled notes pass ``writer_trigger_tokens``;
 - a **desk**: what goes into the prompt, within ``desk_budget`` tokens: key
   memories, the here and now, and recent turns word for word (:mod:`.desk`).
 
@@ -25,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from campaign_rpg_engine.llm.token_estimate import estimate_prompt_tokens
+from campaign_rpg_engine.memory_modules.affinity_3 import writer as writer_mod
 from campaign_rpg_engine.memory_modules.affinity_3.desk import (
     HERE_SHARE,
     KEY_SHARE,
@@ -37,6 +40,16 @@ from campaign_rpg_engine.memory_modules.affinity_3.desk import (
 )
 from campaign_rpg_engine.memory_modules.affinity_3.graph import Graph
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
+from campaign_rpg_engine.memory_modules.affinity_3.writer import (
+    ApplyReport,
+    MemoryWriter,
+    WriterBatch,
+    apply_writer_reply,
+    build_writer_prompt,
+    format_entries,
+    parse_writer_reply,
+    split_entries,
+)
 from campaign_rpg_engine.memory_modules.base import (
     MemoryObserveContext,
     MemoryRecordContext,
@@ -57,6 +70,40 @@ MAX_DESK_BUDGET = 32000
 
 RECENT_TURNS_SHARE = 0.40
 """Share of the desk budget for recent turns word for word (spec section 7)."""
+
+DEFAULT_WRITER_INTERVAL = 10
+"""The memory writer runs every this many of the character's own turns..."""
+MIN_WRITER_INTERVAL = 1
+MAX_WRITER_INTERVAL = 100
+DEFAULT_WRITER_TRIGGER_TOKENS = 1500
+"""...or as soon as this much unfiled material piles up (busy scenes)."""
+MIN_WRITER_TRIGGER_TOKENS = 200
+MAX_WRITER_TRIGGER_TOKENS = 20000
+WRITER_MAX_INPUT_TOKENS = 3000
+"""Notes per writer call; a bigger pile is split into calls run one after another."""
+
+
+def validate_writer_interval(value: int) -> None:
+    if value < MIN_WRITER_INTERVAL or value > MAX_WRITER_INTERVAL:
+        raise ValueError(
+            f"writer_interval must be between {MIN_WRITER_INTERVAL} and "
+            f"{MAX_WRITER_INTERVAL} (got {value})."
+        )
+
+
+def validate_writer_trigger_tokens(value: int) -> None:
+    if value < MIN_WRITER_TRIGGER_TOKENS or value > MAX_WRITER_TRIGGER_TOKENS:
+        raise ValueError(
+            f"writer_trigger_tokens must be between {MIN_WRITER_TRIGGER_TOKENS} and "
+            f"{MAX_WRITER_TRIGGER_TOKENS} (got {value})."
+        )
+
+
+@dataclass(frozen=True)
+class _WriterJob:
+    generation: int
+    start: int
+    end: int
 
 
 def validate_desk_budget(value: int) -> None:
@@ -84,6 +131,13 @@ class Affinity3Module:
 
     module_id: str = AFFINITY3_MODULE_ID
     desk_budget: int = DEFAULT_DESK_BUDGET
+    writer_interval: int = DEFAULT_WRITER_INTERVAL
+    writer_trigger_tokens: int = DEFAULT_WRITER_TRIGGER_TOKENS
+    writer_max_input_tokens: int = WRITER_MAX_INPUT_TOKENS
+    background_writer: bool = True
+    """Run the writer on a background thread when concurrent LLM calls are on."""
+    writer: MemoryWriter | None = field(default=None, repr=False, compare=False)
+    """``writer(prompt, *, turn_number) -> reply``; None means the real AI call."""
 
     _notebook: Notebook = field(default_factory=Notebook, repr=False)
     _graph: Graph = field(default_factory=Graph, repr=False)
@@ -94,10 +148,28 @@ class Affinity3Module:
     _recent_start: int = field(default=0, repr=False)
     # Desk parts 1 and 2 as last picked (saved, so a loaded game shows the same desk).
     _pick: DeskPick | None = field(default=None, repr=False)
+    # Memory writer state.
+    _filed_upto: int = field(default=0, repr=False)
+    """Notebook entries before this index have been filed into the graph."""
+    _turns_since_attempt: int = field(default=0, repr=False)
+    _writer_failed: bool = field(default=False, repr=False)
+    _owner_id: str = field(default="", repr=False)
+    _owner_name: str = field(default="", repr=False)
+    _personality: str = field(default="", repr=False)
+    _appearance: str = field(default="", repr=False)
+    _present: tuple[str, ...] = field(default=(), repr=False)
+    _directory: dict[str, str] = field(default_factory=dict, repr=False)
+    """People met: engine agent id -> name (never the owner)."""
+    _generation: int = field(default=0, repr=False, compare=False)
+    _writer_running: bool = field(default=False, repr=False, compare=False)
+    _writer_thread: threading.Thread | None = field(default=None, repr=False, compare=False)
+    last_writer_report: ApplyReport | None = field(default=None, repr=False, compare=False)
     _state_lock: Any = field(default_factory=threading.RLock, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         validate_desk_budget(self.desk_budget)
+        validate_writer_interval(self.writer_interval)
+        validate_writer_trigger_tokens(self.writer_trigger_tokens)
 
     # ------------------------------------------------------------------
     # Recording (append-only)
@@ -110,13 +182,173 @@ class Affinity3Module:
                 session_turn = self._notebook.last_session_turn
             self._notebook.append_turn(record, session_turn)
             self._total_turns += 1
+            self._turns_since_attempt += 1
             self._refresh_recent_start()
+            self._owner_id = ctx.agent_id or self._owner_id
+            self._owner_name = ctx.agent_name or self._owner_name
+            self._personality = ctx.personality
+            self._appearance = ctx.appearance
+            self._present = tuple(agent_id for agent_id, _name in ctx.nearby_agents)
+            for agent_id, name in ctx.nearby_agents:
+                self._meet(agent_id, name)
+        self._maybe_run_writer(sync_allowed=True)
 
     def record_observation(self, event: WitnessedEvent, ctx: MemoryObserveContext) -> None:
-        del ctx
+        from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID
+
         with self._state_lock:
+            self._owner_id = self._owner_id or ctx.observer_id
             self._notebook.append_event(event)
             self._refresh_recent_start()
+            if event.actor_id != AREA_EVENT_ACTOR_ID:
+                self._meet(event.actor_id, event.actor_name)
+        # With concurrent calls off, a pile from watching others waits for this
+        # character's own turn (ensure_ready_for_turn) instead of blocking theirs.
+        self._maybe_run_writer(sync_allowed=False)
+
+    def _meet(self, agent_id: str, name: str) -> None:
+        if agent_id and name and agent_id != self._owner_id:
+            self._directory[agent_id] = name
+
+    # ------------------------------------------------------------------
+    # Memory writer
+    # ------------------------------------------------------------------
+
+    @property
+    def filed_upto(self) -> int:
+        return self._filed_upto
+
+    def unfiled_entries(self) -> tuple[NotebookEntry, ...]:
+        return self._notebook.entries[self._filed_upto :]
+
+    def unfiled_tokens(self) -> int:
+        text = format_entries(self.unfiled_entries())
+        return estimate_prompt_tokens(text) if text else 0
+
+    def _writer_due(self) -> bool:
+        if not self.unfiled_entries():
+            return False  # nothing new: no call
+        if self._turns_since_attempt >= self.writer_interval:
+            return True
+        # After a failed run only the turn count retries, so a broken
+        # provider isn't called again on every turn of a busy scene.
+        return not self._writer_failed and self.unfiled_tokens() >= self.writer_trigger_tokens
+
+    def _maybe_run_writer(self, *, sync_allowed: bool, force_sync: bool = False) -> None:
+        from campaign_rpg_engine.llm.client import concurrent_llm_calls_enabled
+
+        with self._state_lock:
+            if self._writer_running or not self._writer_due():
+                return
+            background = (
+                not force_sync and self.background_writer and concurrent_llm_calls_enabled()
+            )
+            if not background and not sync_allowed:
+                return
+            job = _WriterJob(self._generation, self._filed_upto, len(self._notebook))
+            self._turns_since_attempt = 0
+            self._writer_running = True
+            if background:
+                thread = threading.Thread(
+                    target=self._run_writer_job,
+                    args=(job,),
+                    daemon=True,
+                    name=f"affinity3-writer-{self._owner_name or self._owner_id}",
+                )
+                self._writer_thread = thread
+                # Started under the lock so a waiter never sees an unstarted thread;
+                # the thread itself waits for the lock before touching state.
+                thread.start()
+                return
+        self._run_writer_job(job)
+
+    def _job_still_valid(self, job: _WriterJob, start: int) -> bool:
+        return self._generation == job.generation and self._filed_upto == start
+
+    def _run_writer_job(self, job: _WriterJob) -> None:
+        """File entries ``job.start:job.end``, one call per chunk, in order."""
+        raw: str | None = None
+        prompt: str | None = None
+        turn = 0
+        try:
+            with self._state_lock:
+                if self._generation != job.generation:
+                    return
+                entries = list(self._notebook.entries[job.start : job.end])
+            chunks = split_entries(entries, self.writer_max_input_tokens, estimate_prompt_tokens)
+            for chunk in chunks:
+                with self._state_lock:
+                    if not self._job_still_valid(job, chunk[0].index):
+                        return
+                    batch = WriterBatch(chunk, self._owner_id, dict(self._directory))
+                    turn = batch.last_turn
+                    prompt = build_writer_prompt(
+                        self._graph,
+                        batch,
+                        agent_name=self._owner_name,
+                        personality=self._personality,
+                        appearance=self._appearance,
+                        present=self._present,
+                    )
+                write = self.writer or writer_mod.call_memory_writer
+                raw = write(prompt, turn_number=turn)
+                data = parse_writer_reply(raw)
+                with self._state_lock:
+                    if not self._job_still_valid(job, chunk[0].index):
+                        return
+                    self.last_writer_report = apply_writer_reply(self._graph, data, batch)
+                    self._filed_upto = chunk[-1].index + 1
+            with self._state_lock:
+                if self._generation == job.generation:
+                    self._writer_failed = False
+        except Exception as exc:
+            # Broken reply or failed call: the entries stay unfiled and play goes on.
+            from campaign_rpg_engine.llm.memory_summary import log_consolidation_error
+
+            try:
+                log_consolidation_error(
+                    "Affinity 3 memory writer failed; notes stay unfiled for the next run",
+                    exc,
+                    turn_number=turn,
+                    phase="memory_writer",
+                    prompt=prompt,
+                    raw_output=raw,
+                )
+            except Exception:  # noqa: BLE001 - logging must never break the game
+                pass
+            with self._state_lock:
+                if self._generation == job.generation:
+                    self._writer_failed = True
+        finally:
+            with self._state_lock:
+                self._writer_running = False
+                in_background = self._writer_thread is threading.current_thread()
+                self._writer_thread = None
+                if in_background:
+                    # Notes that piled up during this run may already be due. Still
+                    # under the lock, so a waiter sees either this run or the next.
+                    self._maybe_run_writer(sync_allowed=False)
+
+    def _wait_for_writer(self) -> None:
+        """Wait for background writer runs, including one a finished run started."""
+        while True:
+            with self._state_lock:
+                thread = self._writer_thread
+            if thread is None or thread is threading.current_thread():
+                return
+            thread.join()
+
+    def ensure_ready_for_turn(self) -> None:
+        """Before this character's turn: wait for filing, and file a big pile now.
+
+        Never raises: if the writer fails, the notes stay unfiled and the turn goes on.
+        """
+        self._wait_for_writer()
+        self._maybe_run_writer(sync_allowed=True, force_sync=True)
+
+    def flush_for_save(self) -> None:
+        """Wait for an in-flight writer run (no new run, no retry)."""
+        self._wait_for_writer()
 
     @property
     def notebook(self) -> Notebook:
@@ -124,7 +356,7 @@ class Affinity3Module:
 
     @property
     def graph(self) -> Graph:
-        """Filed memories. Filled by the memory writer (Step 3) or by hand in tests."""
+        """Filed memories, filled by the memory writer (or by hand in tests)."""
         return self._graph
 
     @property
@@ -297,6 +529,19 @@ class Affinity3Module:
                 {
                     "version": AFFINITY3_STATE_VERSION,
                     "desk_budget": self.desk_budget,
+                    "writer_interval": self.writer_interval,
+                    "writer_trigger_tokens": self.writer_trigger_tokens,
+                    "filed_upto": self._filed_upto,
+                    "turns_since_attempt": self._turns_since_attempt,
+                    "writer_failed": self._writer_failed,
+                    "owner": {
+                        "id": self._owner_id,
+                        "name": self._owner_name,
+                        "personality": self._personality,
+                        "appearance": self._appearance,
+                        "present": list(self._present),
+                    },
+                    "directory": dict(sorted(self._directory.items())),
                     "total_turns": self._total_turns,
                     "recent_start": self._recent_start,
                     "notebook": self._notebook.export_state(),
@@ -317,6 +562,24 @@ class Affinity3Module:
             self._pick = DeskPick.from_state(data.get("desk_pick"))
             self._total_turns = int(data.get("total_turns") or 0)
             self._recent_start = min(int(data.get("recent_start") or 0), len(notebook))
+            interval = int(data.get("writer_interval", DEFAULT_WRITER_INTERVAL))
+            validate_writer_interval(interval)
+            trigger = int(data.get("writer_trigger_tokens", DEFAULT_WRITER_TRIGGER_TOKENS))
+            validate_writer_trigger_tokens(trigger)
+            self.writer_interval = interval
+            self.writer_trigger_tokens = trigger
+            self._filed_upto = min(int(data.get("filed_upto") or 0), len(notebook))
+            self._turns_since_attempt = int(data.get("turns_since_attempt") or 0)
+            self._writer_failed = bool(data.get("writer_failed", False))
+            owner = data.get("owner") or {}
+            self._owner_id = str(owner.get("id") or "")
+            self._owner_name = str(owner.get("name") or "")
+            self._personality = str(owner.get("personality") or "")
+            self._appearance = str(owner.get("appearance") or "")
+            self._present = tuple(str(x) for x in owner.get("present") or ())
+            self._directory = {str(k): str(v) for k, v in (data.get("directory") or {}).items()}
+            # A writer run still going belongs to the old state: its result is dropped.
+            self._generation += 1
 
 
 __all__ = [
@@ -326,4 +589,6 @@ __all__ = [
     "Affinity3Module",
     "NotebookEntry",
     "validate_desk_budget",
+    "validate_writer_interval",
+    "validate_writer_trigger_tokens",
 ]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 
+from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID, AREA_EVENT_ACTOR_NAME
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 from campaign_rpg_engine.llm.token_estimate import estimate_prompt_tokens
 from campaign_rpg_engine.memory_modules.affinity_3 import Affinity3Module
@@ -28,7 +29,7 @@ from campaign_rpg_engine.turn_record import TurnRecord, TurnStep
 
 def _at_turn(module: Affinity3Module, turn: int, text: str = "Time passes.") -> None:
     """Move the module's clock (its newest notebook stamp) to *turn*."""
-    event = WitnessedEvent(turn, "__area_event__", "Area", text, (-1, -1))
+    event = WitnessedEvent(turn, AREA_EVENT_ACTOR_ID, AREA_EVENT_ACTOR_NAME, text, (-1, -1))
     module.record_observation(event, MemoryObserveContext(observer_id="me"))
 
 

@@ -1,0 +1,496 @@
+"""Affinity 3, Step 3: the memory writer, with a fake writer (no AI calls)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+
+import pytest
+from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID, AREA_EVENT_ACTOR_NAME
+from campaign_rpg_engine.llm.client import set_concurrent_llm_calls
+from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
+from campaign_rpg_engine.memory_modules.affinity_3 import Affinity3Module
+from campaign_rpg_engine.memory_modules.affinity_3.writer import (
+    WriterBatch,
+    apply_writer_reply,
+    build_writer_prompt,
+    parse_writer_reply,
+    split_entries,
+)
+from campaign_rpg_engine.memory_modules.base import (
+    MemoryObserveContext,
+    MemoryRecordContext,
+    WitnessedEvent,
+)
+from campaign_rpg_engine.memory_modules.registry import create_module, create_module_from_state
+from campaign_rpg_engine.session import Session
+from campaign_rpg_engine.turn_record import TurnRecord, TurnStep
+
+OWNER = "agent_me"
+
+
+class FakeWriter:
+    """Records every prompt; answers with scripted replies (a string or a function)."""
+
+    def __init__(self, *replies: str | Callable[[str], str]) -> None:
+        self.replies = list(replies)
+        self.prompts: list[str] = []
+
+    def __call__(self, prompt: str, *, turn_number: int = 0) -> str:
+        self.prompts.append(prompt)
+        reply = self.replies.pop(0) if self.replies else "{}"
+        return reply(prompt) if callable(reply) else reply
+
+    @property
+    def calls(self) -> int:
+        return len(self.prompts)
+
+
+@pytest.fixture(autouse=True)
+def _one_call_at_a_time():
+    set_concurrent_llm_calls(False)  # writer runs inline: no threads in these tests
+    yield
+    set_concurrent_llm_calls(True)
+
+
+def _module(writer: FakeWriter, **cfg) -> Affinity3Module:
+    module = create_module("affinity_3", **cfg)
+    assert isinstance(module, Affinity3Module)
+    module.writer = writer
+    return module
+
+
+def _ctx(n: int, turn: int, nearby=(("agent_kai", "Kai"),)) -> MemoryRecordContext:
+    return MemoryRecordContext(
+        agent_id=OWNER,
+        turn_number=n,
+        agent_name="Mira",
+        nearby_agents=tuple(nearby),
+        personality="A careful baker.",
+        appearance="A woman in a flour-dusted apron.",
+        session_turn=turn,
+    )
+
+
+def _say(module: Affinity3Module, n: int, turn: int, text: str, **kw) -> None:
+    step = TurnStep(
+        kind="speak", reasoning="", target=None, content=text, result=f"You say: {text}"
+    )
+    record = TurnRecord(turn_number=n, steps=[step], result=f"You say: {text}", reasoning="")
+    module.record_turn(record, _ctx(n, turn, **kw))
+
+
+def _see(module: Affinity3Module, turn: int, text: str, actor=("agent_kai", "Kai"), **kw) -> None:
+    event = WitnessedEvent(turn, actor[0], actor[1], text, (1, 1), **kw)
+    module.record_observation(event, MemoryObserveContext(observer_id=OWNER))
+
+
+def _area(module: Affinity3Module, turn: int, text: str, **kw) -> None:
+    event = WitnessedEvent(turn, AREA_EVENT_ACTOR_ID, AREA_EVENT_ACTOR_NAME, text, (-1, -1), **kw)
+    module.record_observation(event, MemoryObserveContext(observer_id=OWNER))
+
+
+def _reply(**parts) -> str:
+    return json.dumps(parts)
+
+
+# ----------------------------------------------------------------------
+# When it runs
+# ----------------------------------------------------------------------
+
+
+def test_writer_runs_every_ten_own_turns():
+    writer = FakeWriter()
+    module = _module(writer)
+    for n in range(1, 10):
+        _say(module, n, n, f"Line {n}.")
+    assert writer.calls == 0
+    _say(module, 10, 10, "Line 10.")
+    assert writer.calls == 1
+    assert module.filed_upto == len(module.notebook)
+    assert "[turn 1] You did: You say: Line 1." in writer.prompts[0]
+    assert "[turn 10] You did: You say: Line 10." in writer.prompts[0]
+
+
+def test_interval_is_adjustable():
+    writer = FakeWriter()
+    module = _module(writer, writer_interval=3)
+    for n in range(1, 7):
+        _say(module, n, n, "Hi.")
+    assert writer.calls == 2
+
+
+def test_idle_character_makes_no_writer_calls():
+    writer = FakeWriter()
+    module = _module(writer, writer_interval=1)
+    _say(module, 1, 1, "Hi.")
+    assert writer.calls == 1
+    # Nothing new since: no call, however often we ask.
+    for _ in range(5):
+        module.ensure_ready_for_turn()
+    module._turns_since_attempt = 50
+    module.ensure_ready_for_turn()
+    assert writer.calls == 1
+
+
+def test_unfiled_pile_triggers_the_writer_before_the_next_turn():
+    writer = FakeWriter()
+    module = _module(writer, writer_trigger_tokens=200)
+    _say(module, 1, 1, "Here they come.")
+    for turn in range(2, 40):
+        _see(module, turn, f"Goblin {turn} swings an axe at Bran and misses by a hair.")
+    # Watching others doesn't block their turns (concurrent calls are off) ...
+    assert writer.calls == 0
+    # ... but the pile is filed before this character acts again.
+    module.ensure_ready_for_turn()
+    assert writer.calls >= 1
+    assert module.filed_upto == len(module.notebook)
+
+
+def test_unfiled_pile_runs_in_the_background_when_allowed():
+    set_concurrent_llm_calls(True)
+    writer = FakeWriter()
+    module = _module(writer, writer_trigger_tokens=200)
+    for turn in range(1, 40):
+        _see(module, turn, f"Goblin {turn} swings an axe at Bran and misses by a hair.")
+    module.flush_for_save()
+    assert writer.calls >= 1
+    # Notes that came in after the run started wait for the next run.
+    assert 0 < module.filed_upto <= len(module.notebook)
+    assert module.unfiled_tokens() < module.writer_trigger_tokens
+
+
+def test_huge_pile_is_split_into_calls_run_in_order():
+    writer = FakeWriter()
+    module = _module(writer, writer_trigger_tokens=200)
+    module.writer_max_input_tokens = 300
+    for turn in range(1, 60):
+        _see(module, turn, f"Soldier {turn} falls in the battle at the ford.")
+    module.ensure_ready_for_turn()
+    assert writer.calls > 2
+    # Each call files the turns after the previous one, oldest first.
+    firsts = [int(p.split("Notes to file (turns ")[1].split("-")[0]) for p in writer.prompts]
+    assert firsts == sorted(firsts)
+    assert module.filed_upto == len(module.notebook)
+
+
+def test_split_keeps_a_turn_together():
+    module = _module(FakeWriter())
+    for i in range(6):
+        _see(module, 5, f"Event {i} on turn five with quite a few words in it.")
+    _see(module, 6, "Then turn six.")
+    chunks = split_entries(list(module.notebook.entries), 20, lambda t: len(t) // 4)
+    assert [len(c) for c in chunks] == [6, 1]
+
+
+# ----------------------------------------------------------------------
+# Broken replies
+# ----------------------------------------------------------------------
+
+
+def test_broken_reply_keeps_notes_unfiled_and_play_goes_on():
+    good = _reply(memories=[{"text": "Kai said hello.", "kind": "saw", "turns": [1]}])
+    writer = FakeWriter("I'm sorry, I can't do JSON today.", good)
+    module = _module(writer, writer_interval=2, writer_trigger_tokens=200)
+    _say(module, 1, 1, "Hello Kai.")
+    _say(module, 2, 2, "Nice day.")
+    assert writer.calls == 1
+    assert module.filed_upto == 0  # nothing filed
+    assert module.graph.memories == ()
+    module.ensure_ready_for_turn()  # doesn't raise: play goes on
+
+    # A failed run isn't retried on every turn by the size trigger ...
+    for turn in range(3, 30):
+        _see(module, turn, f"Kai juggles flour sacks, number {turn}, while humming loudly.")
+    module.ensure_ready_for_turn()
+    assert writer.calls == 1
+    # ... only at the next interval, which then files everything.
+    _say(module, 3, 30, "Bye.")
+    _say(module, 4, 31, "Really, bye.")
+    assert writer.calls == 2
+    assert "[turn 1]" in writer.prompts[1]
+    assert module.filed_upto == len(module.notebook)
+    assert [m.text for m in module.graph.memories] == ["Kai said hello."]
+
+
+def test_failing_ai_call_keeps_notes_unfiled():
+    def boom(prompt: str) -> str:
+        raise RuntimeError("provider down")
+
+    module = _module(FakeWriter(boom), writer_interval=1)
+    _say(module, 1, 1, "Hi.")
+    assert module.filed_upto == 0
+    assert module._writer_failed
+
+
+def test_parse_writer_reply():
+    assert parse_writer_reply('```json\n{"memories": []}\n```')["memories"] == []
+    assert parse_writer_reply('Sure! {"new_dots": []} Hope that helps.')["merges"] == []
+    for bad in ("", "[1, 2]", "{not json", '{"memories": "lots"}'):
+        with pytest.raises(ValueError):
+            parse_writer_reply(bad)
+
+
+# ----------------------------------------------------------------------
+# Checks before saving
+# ----------------------------------------------------------------------
+
+
+def _batch(module: Affinity3Module) -> WriterBatch:
+    return WriterBatch(list(module.notebook.entries), OWNER, dict(module._directory))
+
+
+def test_checks_drop_made_up_memories_and_unknown_links():
+    module = _module(FakeWriter())
+    _say(module, 1, 4, "Kai, where is the cellar key?")
+    _see(module, 5, "Kai hands Mira a rusty key.")
+    data = parse_writer_reply(
+        _reply(
+            new_dots=[{"id": "new_1", "kind": "thing", "name": "Rusty key"}],
+            memories=[
+                {
+                    "text": "Kai gave you a rusty key.",
+                    "kind": "saw",
+                    "about": ["agent_kai", "new_1", "ghost_99", OWNER],
+                    "turns": [5],
+                    "importance": 15,
+                },
+                {"text": "Kai stole your horse.", "kind": "saw", "turns": [77]},
+                {"text": "A dragon burned the mill.", "kind": "saw", "turns": [4]},
+                {"text": "Ok.", "kind": "pondered", "turns": [4]},
+            ],
+        )
+    )
+    report = apply_writer_reply(module.graph, data, _batch(module))
+    memories = module.graph.memories
+    assert [m.text for m in memories] == ["Kai gave you a rusty key."]
+    key = memories[0]
+    assert key.importance == 10  # clamped
+    assert key.turns == (5,)
+    key_dot = module.graph.get_dot(key.about[1])
+    assert key.about[0] == "agent_kai" and key_dot is not None and key_dot.name == "Rusty key"
+    assert not module.graph.has_dot(OWNER)  # you are never a dot
+    assert module.graph.get_dot("agent_kai").kind == "character"  # engine id kept
+    assert len(report.dropped) == 5  # 2 bad links + 3 bad memories
+
+
+def test_people_you_never_met_get_no_dot():
+    module = _module(FakeWriter())
+    _say(module, 1, 1, "Hello.")
+    data = parse_writer_reply(
+        _reply(
+            new_dots=[{"id": "agent_zed", "kind": "character", "name": "Zed"}],
+            relationships=[
+                {"id": "agent_zed", "change": 2, "reason": "Zed was kind.", "turns": [1]}
+            ],
+        )
+    )
+    apply_writer_reply(module.graph, data, _batch(module))
+    assert not module.graph.has_dot("agent_zed")
+
+
+def test_relationships_become_feels_memories_and_stances():
+    module = _module(FakeWriter())
+    _say(module, 1, 3, "Thanks for waiting, Kai.")
+    _see(module, 3, "Kai waits patiently.")
+    data = parse_writer_reply(
+        _reply(
+            relationships=[
+                {
+                    "id": "agent_kai",
+                    "change": 5,
+                    "reason": "Kai waited while you found your words.",
+                    "stance": "patient teacher.",
+                    "importance": 6,
+                }
+            ]
+        )
+    )
+    apply_writer_reply(module.graph, data, _batch(module))
+    rel = module.graph.relationship("agent_kai")
+    assert rel is not None
+    assert rel.score == 2  # change clamped to +2
+    assert rel.stance == "patient teacher."
+    assert rel.reasons[0].turns == (3,)  # turns filled in from where Kai appears
+    desk = module.render_desk(present=["agent_kai"])
+    assert "patient teacher: Kai waited while you found your words (+2)." in desk
+
+
+def test_impressions_event_notes_and_merges():
+    module = _module(FakeWriter())
+    module.graph.add_dot("character", "Kai", dot_id="agent_kai")
+    old = module.graph.add_memory(
+        "Kai knew only greetings.", "knows", about=["agent_kai"], turns=[0], importance=4
+    )
+    war = module.graph.add_dot("event", "The war")
+    _see(module, 8, "Kai asks the price of bread in halting words.")
+    _area(module, 8, "News: the northern war took Ashford.", fact=True)
+    data = parse_writer_reply(
+        _reply(
+            new_dots=[{"id": "new_1", "kind": "event", "name": "The northern war"}],
+            memories=[
+                {
+                    "text": "Kai handled greetings but struggled with prices.",
+                    "kind": "knows",
+                    "about": ["agent_kai"],
+                    "turns": [8],
+                    "replaces": old.id,
+                }
+            ],
+            merges=[{"from": "new_1", "into": war.id}],
+            event_notes=[{"id": war.id, "note": "The war reached Ashford."}],
+        )
+    )
+    apply_writer_reply(module.graph, data, _batch(module))
+    active = [m.text for m in module.graph.active_memories()]
+    assert active == ["Kai handled greetings but struggled with prices."]
+    dots = module.graph.dots()
+    assert dots[war.id].note == "The war reached Ashford."
+    assert "The northern war" in dots[war.id].aliases
+    assert sum(1 for d in dots.values() if d.kind == "event") == 1
+
+
+def test_merges_never_join_people():
+    module = _module(FakeWriter())
+    _see(module, 1, "Kai waves.")
+    _see(module, 1, "Lina waves.", actor=("agent_lina", "Lina"))
+    data = parse_writer_reply(_reply(merges=[{"from": "agent_kai", "into": "agent_lina"}]))
+    report = apply_writer_reply(module.graph, data, _batch(module))
+    assert report.merges == 0
+
+
+# ----------------------------------------------------------------------
+# Prompt
+# ----------------------------------------------------------------------
+
+
+def test_prompt_has_identity_people_dots_and_notes_in_order():
+    module = _module(FakeWriter())
+    module.graph.add_dot("place", "The bakery", note="Where you work.")
+    module.graph.add_dot("character", "Kai", dot_id="agent_kai")
+    module.graph.set_stance("agent_kai", "friendly rival", turn=0)
+    _say(module, 1, 2, "Morning! Off to the bakery.")
+    _area(module, 2, "The bells ring.")
+    _see(module, 3, "Kai unlocks the door.", fact=True)
+    prompt = build_writer_prompt(
+        module.graph,
+        _batch(module),
+        agent_name="Mira",
+        personality="A careful baker.",
+        appearance="Flour-dusted apron.",
+        present=["agent_kai"],
+    )
+    assert prompt.startswith("You file memories for Mira")
+    assert prompt.index("A careful baker.") < prompt.index("People (use these exact ids):")
+    assert "- Kai (id agent_kai): you feel +0 toward them, stance: friendly rival" in prompt
+    assert "- The bakery (id place_1, place): Where you work." in prompt
+    assert prompt.rstrip().endswith("[turn 3] You noticed: Kai unlocks the door. [certain]")
+    assert "Notes to file (turns 2-3):" in prompt
+    assert "[turn 2] Around you: The bells ring." in prompt
+    assert "Environment" not in prompt and AREA_EVENT_ACTOR_ID not in prompt
+
+
+def test_writer_never_learns_who_the_player_is():
+    writer = FakeWriter()
+    session = Session.from_default()
+    session.create_agent(name="Mira", position=(1, 0), memory_module="affinity_3")
+    session.create_agent(name="Hero", position=(2, 0), memory_module="affinity_3", is_player=True)
+    mira = session.get_agent("Mira")
+    hero = session.get_agent("Hero")
+    assert mira is not None and hero is not None
+    for agent in (mira, hero):
+        agent.memory.module.writer = writer
+        agent.memory.module.writer_interval = 1
+    turn = AgentCompoundTurn(reasoning="Greet.", action="emote", target=None, verb="waves")
+    assert session.run_compound_turn(turn, agent_id=hero.id).ok
+    assert session.run_compound_turn(turn, agent_id=mira.id).ok
+    assert writer.calls == 2
+    for prompt in writer.prompts:
+        assert "player" not in prompt.lower()
+
+
+# ----------------------------------------------------------------------
+# Save, load, undo, inactive, whole session
+# ----------------------------------------------------------------------
+
+
+def test_writer_state_saves_and_loads():
+    writer = FakeWriter(
+        _reply(memories=[{"text": "You greeted Kai.", "kind": "did", "turns": [1]}])
+    )
+    module = _module(writer, writer_interval=2)
+    _say(module, 1, 1, "Hi Kai.")
+    _say(module, 2, 2, "Bye Kai.")
+    _say(module, 3, 3, "Back again.")
+    state = module.export_state()
+    json.dumps(state)
+    loaded = create_module_from_state("affinity_3", state)
+    assert loaded.export_state() == state
+    assert loaded.filed_upto == module.filed_upto == 2
+    assert loaded.writer_interval == 2
+    assert loaded._directory == {"agent_kai": "Kai"}
+
+
+def test_undo_drops_a_writer_result_for_the_old_state():
+    module = _module(FakeWriter(), writer_interval=1)
+    before = module.export_state()
+
+    def undo_midway(prompt: str) -> str:
+        module.restore_state(before)  # GM hits undo while the writer is busy
+        return _reply(memories=[{"text": "You said hi.", "kind": "did", "turns": [1]}])
+
+    module.writer = FakeWriter(undo_midway)
+    _say(module, 1, 1, "Hi.")
+    assert module.export_state() == before
+    assert module.graph.memories == ()
+
+
+def test_inactive_character_makes_no_writer_calls():
+    writer = FakeWriter()
+    session = Session.from_default()
+    session.create_agent(name="Mira", position=(1, 0), memory_module="affinity_3")
+    session.create_agent(name="Bran", position=(2, 0), memory_module="affinity_3")
+    mira = session.get_agent("Mira")
+    bran = session.get_agent("Bran")
+    assert mira is not None and bran is not None
+    mira.memory.module.writer = writer
+    mira.memory.module.writer_trigger_tokens = 200
+    session.set_agent_inactive(mira.id)
+    turn = AgentCompoundTurn(reasoning="Talk.", action="emote", target=None, verb="waves")
+    for _ in range(30):
+        assert session.run_compound_turn(turn, agent_id=bran.id).ok
+        session.emit_area_event("The battle rages on, with shouting and clashing steel everywhere.")
+    assert writer.calls == 0
+
+
+def test_whole_session_files_memories_onto_the_desk():
+    session = Session.from_default()
+    session.create_agent(name="Mira", position=(1, 0), memory_module="affinity_3")
+    session.create_agent(name="Kai", position=(2, 0), memory_module="affinity_3")
+    mira = session.get_agent("Mira")
+    kai = session.get_agent("Kai")
+    assert mira is not None and kai is not None
+
+    def file_it(prompt: str) -> str:
+        return _reply(
+            memories=[
+                {
+                    "text": "Kai won the cookie contest.",
+                    "kind": "saw",
+                    "about": [kai.id],
+                    "turns": [2],
+                    "importance": 8,
+                }
+            ]
+        )
+
+    module = mira.memory.module
+    module.writer = FakeWriter(file_it)
+    module.writer_interval = 2
+    wave = AgentCompoundTurn(reasoning="Hi.", action="emote", target=None, verb="waves")
+    assert session.run_compound_turn(wave, agent_id=mira.id).ok
+    session.emit_area_event("Kai won the cookie contest.", fact=True, about=[kai.id])
+    assert session.run_compound_turn(wave, agent_id=kai.id).ok
+    assert session.run_compound_turn(wave, agent_id=mira.id).ok
+    assert module.writer.calls == 1
+    assert "- Kai won the cookie contest." in session.build_prompt(mira.id)

@@ -66,7 +66,7 @@ def test_affinity_3_is_registered():
     assert isinstance(module, Affinity3Module)
     assert module.desk_budget == 4000
     assert create_module("affinity_3", desk_budget=2500).desk_budget == 2500
-    assert format_memory_module_label(module) == "memory=affinity_3 desk=4000"
+    assert format_memory_module_label(module) == "memory=affinity_3 desk=4000 writer_every=10"
 
 
 def test_desk_budget_is_checked():

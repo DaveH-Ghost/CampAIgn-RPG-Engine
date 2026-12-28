@@ -14,8 +14,12 @@ from campaign_rpg_engine.memory_modules.affinity_3.module import (
     AFFINITY3_DISPLAY_NAME,
     AFFINITY3_MODULE_ID,
     DEFAULT_DESK_BUDGET,
+    DEFAULT_WRITER_INTERVAL,
+    DEFAULT_WRITER_TRIGGER_TOKENS,
     Affinity3Module,
     validate_desk_budget,
+    validate_writer_interval,
+    validate_writer_trigger_tokens,
 )
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
 
@@ -23,6 +27,8 @@ __all__ = [
     "AFFINITY3_DISPLAY_NAME",
     "AFFINITY3_MODULE_ID",
     "DEFAULT_DESK_BUDGET",
+    "DEFAULT_WRITER_INTERVAL",
+    "DEFAULT_WRITER_TRIGGER_TOKENS",
     "DOT_KINDS",
     "MEMORY_KINDS",
     "Affinity3Module",
@@ -33,4 +39,6 @@ __all__ = [
     "NotebookEntry",
     "Relationship",
     "validate_desk_budget",
+    "validate_writer_interval",
+    "validate_writer_trigger_tokens",
 ]

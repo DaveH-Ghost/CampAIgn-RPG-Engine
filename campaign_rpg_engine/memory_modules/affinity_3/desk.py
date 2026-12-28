@@ -99,8 +99,9 @@ def event_note_line(dot: Dot) -> str:
 def relationship_line(rel: Relationship, name: str) -> str:
     """``You like Kai (4), patient teacher: Kai waited ... (+1); Kai hid ... (-2).``"""
     tag = f"Neutral toward {name} (0)" if rel.score == 0 else format_affinity_tag(rel.score, name)
-    if rel.stance:
-        tag = f"{tag}, {rel.stance}"
+    stance = rel.stance.strip().rstrip(" .;:,")
+    if stance:
+        tag = f"{tag}, {stance}"
     biggest = sorted(
         rel.reasons, key=lambda m: (abs(m.change or 0), m.created_turn, m.id), reverse=True
     )[:MAX_REASONS]

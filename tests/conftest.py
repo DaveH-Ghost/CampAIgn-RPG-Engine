@@ -17,3 +17,17 @@ def _register_reference_handlers():
     from reference_handlers import register_reference_handlers
 
     register_reference_handlers()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_ai_memory_writer():
+    """Affinity 3's memory writer never calls a real AI in tests (files nothing).
+
+    Session-wide, so a background writer thread that outlives its test still
+    gets the fake.
+    """
+    from campaign_rpg_engine.memory_modules.affinity_3 import writer
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(writer, "call_memory_writer", lambda prompt, *, turn_number=0: "{}")
+        yield
