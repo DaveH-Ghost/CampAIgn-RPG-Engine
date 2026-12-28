@@ -21,6 +21,10 @@ def serialize_turn_step(step: TurnStep) -> dict[str, Any]:
         data["content"] = step.content
     if step.passive_witness_exclude_agent_ids:
         data["passive_witness_exclude_agent_ids"] = list(step.passive_witness_exclude_agent_ids)
+    if step.fact:
+        data["fact"] = True
+    if step.about:
+        data["about"] = list(step.about)
     return data
 
 
@@ -34,6 +38,8 @@ def deserialize_turn_step(data: dict[str, Any]) -> TurnStep:
         result=data.get("result", ""),
         passive_result=data.get("passive_result", ""),
         passive_witness_exclude_agent_ids=tuple(str(x) for x in exclude_raw),
+        fact=bool(data.get("fact", False)),
+        about=tuple(str(x) for x in data.get("about") or ()),
     )
 
 

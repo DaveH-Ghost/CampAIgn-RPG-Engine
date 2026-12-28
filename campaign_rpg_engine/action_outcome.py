@@ -21,3 +21,14 @@ class ActionOutcome:
 
     passive_witness_exclude_agent_ids: tuple[str, ...] = ()
     """Observer agent ids that should not receive this step's passive witness."""
+
+    fact: bool = False
+    """
+    Engine fact: the passive line certainly happened (item taken, door opened).
+
+    Carried into witnesses' ``WitnessedEvent.fact``. Memory modules that don't
+    use it ignore it.
+    """
+
+    about: tuple[str, ...] = ()
+    """Agent ids the passive line is about (the actor is used when empty and ``fact``)."""

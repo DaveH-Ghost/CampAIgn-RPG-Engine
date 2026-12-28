@@ -17,6 +17,10 @@ class TurnStep:
     result: str
     passive_result: str = ""
     passive_witness_exclude_agent_ids: tuple[str, ...] = ()
+    fact: bool = False
+    """Passive line is an engine fact (see ``ActionOutcome.fact``)."""
+    about: tuple[str, ...] = ()
+    """Agent ids the passive line is about."""
 
 
 @dataclass

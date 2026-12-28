@@ -39,6 +39,8 @@ def serialize_object_action(action: ObjectAction) -> dict[str, Any]:
         "kind": action.kind,
         "enabled": action.enabled,
     }
+    if action.fact:
+        data["fact"] = True
     if action.kind == "trigger":
         data["halt_movement"] = action.halt_movement
         data["delete_after_trigger"] = action.delete_after_trigger

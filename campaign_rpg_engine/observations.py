@@ -78,7 +78,9 @@ def broadcast_actor_turn(
 
     Emits one witnessed event per observable step (see ``observable_witness_steps``).
     Emote steps use per-observer target phrasing (``you`` for the emote target).
-    Inactive observers are skipped (they record nothing).
+    Inactive observers are skipped (they record nothing). A step marked as a
+    fact (``TurnStep.fact``) is passed on as ``WitnessedEvent.fact``, with the
+    step's ``about`` ids (or the actor when none are given).
     """
     witness_steps = observable_witness_steps(steps)
     if not witness_steps:
@@ -95,12 +97,16 @@ def broadcast_actor_turn(
             text = _witness_text_for_step(actor, area, step, observer)
             if not text:
                 continue
+            fact = step.fact and step.kind != "emote"
+            about = tuple(step.about) or ((actor.id,) if fact else ())
             event = WitnessedEvent(
                 session_turn=session_turn,
                 actor_id=actor.id,
                 actor_name=actor.name,
                 text=text,
                 actor_position=actor.position,
+                fact=fact,
+                about=about,
             )
             observer.memory.record_observation(event, observer_id=observer.id)
 

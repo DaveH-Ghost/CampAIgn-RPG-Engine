@@ -144,6 +144,7 @@ _HANDLER_PARAM_EXCLUDED_FIELDS = frozenset(
         "delete-after-trigger",
         "trigger-exception",
         "enabled",
+        "fact",
     }
 )
 
@@ -213,6 +214,13 @@ def parse_object_action_fields(
             return None, err
         assert enabled is not None
 
+    fact = False
+    if "fact" in fields:
+        parsed_fact, err = parse_bool_field(fields["fact"], field_name="fact")
+        if err:
+            return None, err
+        fact = bool(parsed_fact)
+
     if kind == "trigger":
         if "halt-movement" in fields:
             halt_movement, err = parse_bool_field(
@@ -247,6 +255,7 @@ def parse_object_action_fields(
         delete_after_trigger=delete_after_trigger,
         trigger_exceptions=trigger_exceptions,
         enabled=enabled,
+        fact=fact,
     )
     return {name: action}, None
 
@@ -295,6 +304,7 @@ def create_object_from_args(area: Area, arg: str) -> tuple[Object | None, str]:
             "delete-after-trigger",
             "trigger-exception",
             "enabled",
+            "fact",
         },
         allow_extra=True,
     )
@@ -330,6 +340,7 @@ def _edit_object_add_action(obj: Object, tokens: list[str]) -> str:
             "delete-after-trigger",
             "trigger-exception",
             "enabled",
+            "fact",
         },
         allow_extra=True,
     )

@@ -116,7 +116,10 @@ def _fire_trigger(
     )
     text = format_interact_template(action.passive_result, template_ctx).strip()
     if text:
-        session.emit_area_event(text)
+        if action.fact:
+            session.emit_area_event(text, fact=True, about=[agent.id])
+        else:
+            session.emit_area_event(text)
 
     if action.handler_id:
         run_interaction_handler(session, area, agent, obj, action)

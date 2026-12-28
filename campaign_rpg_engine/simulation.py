@@ -60,6 +60,8 @@ def _make_step(
         result=outcome.result,
         passive_result=outcome.passive_result,
         passive_witness_exclude_agent_ids=outcome.passive_witness_exclude_agent_ids,
+        fact=outcome.fact,
+        about=tuple(outcome.about),
     )
 
 

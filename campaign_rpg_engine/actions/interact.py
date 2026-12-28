@@ -309,6 +309,8 @@ def _execute_interact_action(
     return ActionOutcome(
         result=format_interact_template(action.result, template_ctx),
         passive_result=format_interact_template(action.passive_result, template_ctx),
+        fact=action.fact,
+        about=(agent.id,) if action.fact else (),
     )
 
 

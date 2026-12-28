@@ -44,3 +44,11 @@ class ObjectAction:
 
     enabled: bool = True
     """When False, the action is hidden from vision and cannot be used or fire."""
+
+    fact: bool = False
+    """
+    The passive line is an engine fact (e.g. "Bran unlocks the cage door").
+
+    Witnesses' memories get it with the fact mark, about the actor. Applies to
+    the action's own passive text (interact) and to trigger area events.
+    """

@@ -115,6 +115,7 @@ def deserialize_object_action(name: str, data: dict[str, Any]) -> ObjectAction:
         delete_after_trigger=bool(data.get("delete_after_trigger", True)),
         trigger_exceptions=list(data.get("trigger_exceptions", [])),
         enabled=bool(data.get("enabled", True)),
+        fact=bool(data.get("fact", False)),
     )
 
 
