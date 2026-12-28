@@ -5,8 +5,10 @@ planning folder. Each character has
 
 - a **notebook**: everything it did, saw and was told, word for word, stamped
   with the session turn, only ever added to (:mod:`.notebook`);
-- a **graph** of filed memories (Step 2; filled by the memory writer in Step 3);
-- a **desk**: what goes into the prompt, within a token budget.
+- a **graph** of filed memories: dots, memories and the relationship ledger
+  (:mod:`.graph`; filled by the memory writer, which is not built yet);
+- a **desk**: what goes into the prompt, within ``desk_budget`` tokens: key
+  memories, the here and now, and recent turns word for word (:mod:`.desk`).
 
 The module never sees who the player is: nothing in its inputs says so, and
 every character is treated the same.
@@ -23,6 +25,16 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from campaign_rpg_engine.llm.token_estimate import estimate_prompt_tokens
+from campaign_rpg_engine.memory_modules.affinity_3.desk import (
+    HERE_SHARE,
+    KEY_SHARE,
+    NAMED_TURNS,
+    RECENT_HEADING,
+    DeskPick,
+    named_dot_ids,
+    pick_desk,
+    render_pick_sections,
+)
 from campaign_rpg_engine.memory_modules.affinity_3.graph import Graph
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
 from campaign_rpg_engine.memory_modules.base import (
@@ -80,6 +92,8 @@ class Affinity3Module:
     # forward, in batches, so the prompt text (and its cache) stays the same
     # for several turns in a row.
     _recent_start: int = field(default=0, repr=False)
+    # Desk parts 1 and 2 as last picked (saved, so a loaded game shows the same desk).
+    _pick: DeskPick | None = field(default=None, repr=False)
     _state_lock: Any = field(default_factory=threading.RLock, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -187,9 +201,91 @@ class Affinity3Module:
     # Render
     # ------------------------------------------------------------------
 
+    @property
+    def key_budget(self) -> int:
+        return int(self.desk_budget * KEY_SHARE)
+
+    @property
+    def here_budget(self) -> int:
+        return int(self.desk_budget * HERE_SHARE)
+
+    @property
+    def desk_pick(self) -> DeskPick | None:
+        return self._pick
+
     def render(self, ctx: MemoryRenderContext) -> str:
-        del ctx
-        return self.render_recent()
+        return self.render_desk(present=self._present_ids(ctx))
+
+    @staticmethod
+    def _present_ids(ctx: MemoryRenderContext) -> list[str]:
+        """Ids of the people the owner can see right now."""
+        from campaign_rpg_engine.observations import can_observe_agent
+
+        return [
+            other.id
+            for other in ctx.area.agents
+            if other.id != ctx.agent.id and can_observe_agent(ctx.agent, other, ctx.area)
+        ]
+
+    def _named_text(self) -> str:
+        """Notebook text of the last :data:`NAMED_TURNS` own turns and what came after."""
+        entries = self._notebook.entries
+        start = 0
+        seen = 0
+        for entry in reversed(entries):
+            if entry.source == "own_turn":
+                seen += 1
+                if seen == NAMED_TURNS:
+                    start = entry.index
+                    break
+        return "\n".join(entry.text for entry in entries[start:])
+
+    def _ensure_pick(self, present: list[str]) -> DeskPick:
+        """Re-pick parts 1 and 2 only when the graph changed or someone came or left."""
+        dots = self._graph.dots()
+        present_key = tuple(sorted({p for p in present if p in dots}))
+        pick = self._pick
+        if pick is not None and pick.matches(self._graph.version, present_key):
+            return pick
+        now = self._notebook.last_session_turn
+        pick = pick_desk(
+            self._graph,
+            now=now,
+            present=present_key,
+            named=named_dot_ids(dots, self._named_text()),
+            key_budget=self.key_budget,
+            here_budget=self.here_budget,
+        )
+        for line in pick.key_lines:
+            if line.kind == "memory":
+                self._graph.mark_used(line.ref, now, relevant=False)
+        for line in pick.here_lines:
+            if line.kind == "memory":
+                self._graph.mark_used(line.ref, now, relevant=True)
+        self._pick = pick
+        return pick
+
+    def render_desk(self, *, present: list[str] | tuple[str, ...] = ()) -> str:
+        """The whole desk: key memories, here and now, recent turns, within ``desk_budget``.
+
+        *present* is the ids of the people the owner can see. With an empty
+        graph this is just the recent turns.
+        """
+        with self._state_lock:
+            pick = self._ensure_pick(list(present))
+            sections = render_pick_sections(self._graph, pick)
+            recent = self._recent_lines(self._recent_start)
+        lines: list[str] = []
+        for section in sections:
+            lines.extend(section)
+            lines.append("")
+        if not lines:
+            return join_lines(fit_lines_from_end(recent, self.recent_budget))
+        if recent:
+            lines.append(RECENT_HEADING)
+        head_cost = estimate_prompt_tokens("\n".join(lines)) + 1
+        room = min(self.recent_budget, self.desk_budget - head_cost)
+        return join_lines(lines + fit_lines_from_end(recent, max(0, room)))
 
     # ------------------------------------------------------------------
     # Save / load / undo
@@ -205,6 +301,7 @@ class Affinity3Module:
                     "recent_start": self._recent_start,
                     "notebook": self._notebook.export_state(),
                     "graph": self._graph.export_state(),
+                    "desk_pick": self._pick.export_state() if self._pick else None,
                 }
             )
 
@@ -217,6 +314,7 @@ class Affinity3Module:
             self.desk_budget = budget
             self._notebook = notebook
             self._graph = graph
+            self._pick = DeskPick.from_state(data.get("desk_pick"))
             self._total_turns = int(data.get("total_turns") or 0)
             self._recent_start = min(int(data.get("recent_start") or 0), len(notebook))
 

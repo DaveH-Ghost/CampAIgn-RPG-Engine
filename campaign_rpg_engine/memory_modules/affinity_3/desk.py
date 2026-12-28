@@ -1,0 +1,295 @@
+"""Affinity 3 desk: which filed memories go into the prompt (spec section 7).
+
+Order, top to bottom (stable parts first, for the prompt cache):
+
+1. **Key memories** (~25% of the budget): highest desk score, newer first on
+   ties. At most :data:`MAX_PER_EVENT` memories per event dot; further ones
+   show as the event's grouped note instead (once).
+2. **Here and now** (~35%): memories linked to dots present or named in the
+   last few turns, ranked by score + recency bonus + a bonus per focus dot,
+   plus relationship lines for people present. Nothing already in part 1.
+3. **Recent turns** (~40%): word for word (kept by the module).
+
+Parts 1 and 2 are picked again only when the graph changes or someone
+arrives or leaves (see :class:`DeskPick`), not every turn.
+
+**Fading:** a memory's desk score is importance x a fade factor (from how long
+ago it happened) + a small bonus for how often it was relevant. Personal
+memories (``feels``, ``knows``) fade four times slower. A memory whose score
+falls under :data:`DESK_MIN_SCORE` leaves the desk; it stays in the graph.
+All numbers are starting guesses, to tune in live tests.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from campaign_rpg_engine.llm.token_estimate import estimate_prompt_tokens
+from campaign_rpg_engine.memory_modules.affinity_3.graph import (
+    Dot,
+    Graph,
+    GraphMemory,
+    Relationship,
+)
+from campaign_rpg_engine.memory_modules.affinity_ladder import format_affinity_tag
+
+KEY_SHARE = 0.25
+HERE_SHARE = 0.35
+
+MAX_PER_EVENT = 2
+"""Variety rule: at most this many key memories per event dot."""
+
+FADE_HALF_LIFE = 200
+"""Session turns until the fading part of a memory's score halves."""
+PERSONAL_FADE_FACTOR = 4
+"""``feels`` and ``knows`` memories fade this many times slower."""
+FADE_FLOOR = 0.25
+"""Share of the importance a memory keeps however old it is."""
+DESK_MIN_SCORE = 1.5
+"""Memories scoring under this leave the desk (old, small ones)."""
+USAGE_BONUS_STEP = 0.1
+USAGE_BONUS_CAP = 1.0
+
+HERE_RECENCY_BONUS = 3.0
+HERE_FOCUS_BONUS = 2.0
+NAMED_TURNS = 3
+"""Dots named in the last this-many own turns count as 'here and now'."""
+MAX_REASONS = 3
+"""Reasons shown on a relationship line."""
+
+KEY_HEADING = "Key memories:"
+HERE_HEADING = "Here and now:"
+RECENT_HEADING = "Recent turns:"
+
+
+def line_cost(line: str) -> int:
+    """Token cost of one line plus its newline (sums never undercount the whole)."""
+    return estimate_prompt_tokens(line) + 1
+
+
+def is_personal(memory: GraphMemory) -> bool:
+    return memory.kind in ("feels", "knows")
+
+
+def fade_factor(memory: GraphMemory, now: int) -> float:
+    """1.0 when new; falls toward 0 with age (slower for personal memories)."""
+    age = max(0, int(now) - memory.created_turn)
+    half_life = FADE_HALF_LIFE * (PERSONAL_FADE_FACTOR if is_personal(memory) else 1)
+    return 0.5 ** (age / half_life)
+
+
+def desk_score(memory: GraphMemory, now: int, times_used: int = 0) -> float:
+    """Importance, faded by age, plus a small bonus for how often it was relevant."""
+    fade = FADE_FLOOR + (1.0 - FADE_FLOOR) * fade_factor(memory, now)
+    bonus = min(USAGE_BONUS_CAP, USAGE_BONUS_STEP * max(0, times_used))
+    return memory.importance * fade + bonus
+
+
+def memory_line(memory: GraphMemory) -> str:
+    return f"- {memory.text}"
+
+
+def event_note_line(dot: Dot) -> str:
+    return f"- {dot.name}: {dot.note}"
+
+
+def relationship_line(rel: Relationship, name: str) -> str:
+    """``You like Kai (4), patient teacher: Kai waited ... (+1); Kai hid ... (-2).``"""
+    tag = f"Neutral toward {name} (0)" if rel.score == 0 else format_affinity_tag(rel.score, name)
+    if rel.stance:
+        tag = f"{tag}, {rel.stance}"
+    biggest = sorted(
+        rel.reasons, key=lambda m: (abs(m.change or 0), m.created_turn, m.id), reverse=True
+    )[:MAX_REASONS]
+    biggest.sort(key=lambda m: (m.created_turn, m.id))
+    reasons = [f"{m.text.rstrip(' .')} ({int(m.change or 0):+d})" for m in biggest]
+    if not reasons:
+        return f"- {tag}."
+    return f"- {tag}: {'; '.join(reasons)}."
+
+
+def _name_pattern(name: str) -> re.Pattern[str] | None:
+    cleaned = name.strip()
+    if len(cleaned) < 2:
+        return None
+    if cleaned.isascii():
+        return re.compile(rf"(?<![\w]){re.escape(cleaned)}(?![\w])", re.IGNORECASE)
+    # Japanese and similar: no spaces between words, so match anywhere.
+    return re.compile(re.escape(cleaned), re.IGNORECASE)
+
+
+def named_dot_ids(dots: dict[str, Dot], text: str) -> set[str]:
+    """Dots whose name or an alias appears in *text*."""
+    found: set[str] = set()
+    if not text.strip():
+        return found
+    for dot in dots.values():
+        for name in (dot.name, *dot.aliases):
+            pattern = _name_pattern(name)
+            if pattern is not None and pattern.search(text):
+                found.add(dot.id)
+                break
+    return found
+
+
+@dataclass(frozen=True)
+class DeskLine:
+    """One picked line: a memory, an event's grouped note, or a relationship."""
+
+    kind: str  # "memory" | "event_note" | "relationship"
+    ref: str  # memory id or dot id
+
+
+@dataclass(frozen=True)
+class DeskPick:
+    """Parts 1 and 2 of the desk, as picked at ``picked_turn``."""
+
+    graph_version: int
+    present: tuple[str, ...]
+    picked_turn: int
+    key_lines: tuple[DeskLine, ...] = ()
+    here_lines: tuple[DeskLine, ...] = ()
+
+    def matches(self, graph_version: int, present: tuple[str, ...]) -> bool:
+        return self.graph_version == graph_version and self.present == present
+
+    def export_state(self) -> dict[str, Any]:
+        return {
+            "graph_version": self.graph_version,
+            "present": list(self.present),
+            "picked_turn": self.picked_turn,
+            "key": [[line.kind, line.ref] for line in self.key_lines],
+            "here": [[line.kind, line.ref] for line in self.here_lines],
+        }
+
+    @classmethod
+    def from_state(cls, data: dict[str, Any] | None) -> DeskPick | None:
+        if not data:
+            return None
+        return cls(
+            graph_version=int(data.get("graph_version") or 0),
+            present=tuple(str(x) for x in data.get("present") or ()),
+            picked_turn=int(data.get("picked_turn") or 0),
+            key_lines=tuple(DeskLine(str(k), str(r)) for k, r in data.get("key") or ()),
+            here_lines=tuple(DeskLine(str(k), str(r)) for k, r in data.get("here") or ()),
+        )
+
+
+def pick_desk(
+    graph: Graph,
+    *,
+    now: int,
+    present: Iterable[str],
+    named: Iterable[str] = (),
+    key_budget: int,
+    here_budget: int,
+) -> DeskPick:
+    """Choose the key memories and the here-and-now lines within their budgets."""
+    dots = graph.dots()
+    present_ids = tuple(sorted(dot_id for dot_id in set(present) if dot_id in dots))
+    focus = set(present_ids) | {dot_id for dot_id in named if dot_id in dots}
+
+    scored: list[tuple[float, GraphMemory]] = []
+    for memory in graph.active_memories():
+        score = desk_score(memory, now, graph.usage(memory.id).times_used)
+        if score >= DESK_MIN_SCORE:
+            scored.append((score, memory))
+
+    # -- Part 1: key memories ------------------------------------------------
+    key_lines: list[DeskLine] = []
+    key_ids: set[str] = set()
+    used = line_cost(KEY_HEADING)
+    per_event: dict[str, int] = {}
+    noted: set[str] = set()
+    for _score, memory in sorted(scored, key=lambda sm: (-sm[0], -sm[1].created_turn, sm[1].id)):
+        events = [d for d in memory.about if d in dots and dots[d].kind == "event"]
+        full = [d for d in events if per_event.get(d, 0) >= MAX_PER_EVENT]
+        if full:
+            for dot_id in full:
+                if dot_id in noted or not dots[dot_id].note:
+                    continue
+                cost = line_cost(event_note_line(dots[dot_id]))
+                if used + cost <= key_budget:
+                    key_lines.append(DeskLine("event_note", dot_id))
+                    noted.add(dot_id)
+                    used += cost
+            continue
+        cost = line_cost(memory_line(memory))
+        if used + cost > key_budget:
+            continue
+        key_lines.append(DeskLine("memory", memory.id))
+        key_ids.add(memory.id)
+        used += cost
+        for dot_id in events:
+            per_event[dot_id] = per_event.get(dot_id, 0) + 1
+
+    # -- Part 2: here and now --------------------------------------------------
+    here_memories: list[DeskLine] = []
+    relationship_lines: list[DeskLine] = []
+    used = line_cost(HERE_HEADING)
+    # People present come first: their relationship lines.
+    for dot_id in sorted(present_ids, key=lambda d: (dots[d].name.lower(), d)):
+        if dots[dot_id].kind != "character":
+            continue
+        rel = graph.relationship(dot_id)
+        if rel is None:
+            continue
+        cost = line_cost(relationship_line(rel, dots[dot_id].name))
+        if used + cost <= here_budget:
+            relationship_lines.append(DeskLine("relationship", dot_id))
+            used += cost
+
+    ranked: list[tuple[float, GraphMemory]] = []
+    for score, memory in scored:
+        if memory.id in key_ids:
+            continue
+        hits = len(focus.intersection(memory.about))
+        if not hits:
+            continue
+        rank = score + HERE_RECENCY_BONUS * fade_factor(memory, now) + HERE_FOCUS_BONUS * hits
+        ranked.append((rank, memory))
+    for _rank, memory in sorted(ranked, key=lambda rm: (-rm[0], -rm[1].created_turn, rm[1].id)):
+        cost = line_cost(memory_line(memory))
+        if used + cost > here_budget:
+            continue
+        here_memories.append(DeskLine("memory", memory.id))
+        used += cost
+
+    return DeskPick(
+        graph_version=graph.version,
+        present=present_ids,
+        picked_turn=int(now),
+        key_lines=tuple(key_lines),
+        here_lines=tuple(here_memories + relationship_lines),
+    )
+
+
+def _line_text(graph: Graph, dots: dict[str, Dot], line: DeskLine) -> str | None:
+    if line.kind == "memory":
+        memory = graph.get_memory(line.ref)
+        return memory_line(memory) if memory is not None else None
+    dot = dots.get(line.ref)
+    if dot is None:
+        return None
+    if line.kind == "event_note":
+        return event_note_line(dot) if dot.note else None
+    if line.kind == "relationship":
+        rel = graph.relationship(line.ref)
+        return relationship_line(rel, dot.name) if rel is not None else None
+    return None
+
+
+def render_pick_sections(graph: Graph, pick: DeskPick | None) -> list[list[str]]:
+    """Text sections for parts 1 and 2 (empty sections left out)."""
+    if pick is None:
+        return []
+    dots = graph.dots()
+    sections: list[list[str]] = []
+    for heading, lines in ((KEY_HEADING, pick.key_lines), (HERE_HEADING, pick.here_lines)):
+        texts = [text for line in lines if (text := _line_text(graph, dots, line))]
+        if texts:
+            sections.append([heading, *texts])
+    return sections
