@@ -154,6 +154,11 @@ from campaign_rpg_engine.prompt_slots import (
 from campaign_rpg_engine.session import Session, SessionResult, TurnResult
 from campaign_rpg_engine.session_persistence import build_save_snapshot, load_session_from_snapshot
 from campaign_rpg_engine.simulation import run_compound_turn
+from campaign_rpg_engine.situation import (
+    clear_situation_providers_for_tests,
+    register_situation_provider,
+    unregister_situation_provider,
+)
 from campaign_rpg_engine.snapshot import (
     DEFAULT_AREA_ID,
     build_area_snapshot,
@@ -256,6 +261,7 @@ __all__ = [
     "build_session_snapshot",
     "clear_event_listeners_for_tests",
     "clear_prompt_slots_for_tests",
+    "clear_situation_providers_for_tests",
     "clear_turn_verbs_for_tests",
     "collect_prefixed_params",
     "create_area",
@@ -316,6 +322,7 @@ __all__ = [
     "register_interaction_handler",
     "register_event_listener",
     "register_prompt_slot",
+    "register_situation_provider",
     "register_turn_verb",
     "render_registered_prompt_slot",
     "render_lorebook",
@@ -323,6 +330,7 @@ __all__ = [
     "run_interaction_handler",
     "run_named_handler",
     "run_turn_verb",
+    "unregister_situation_provider",
     "set_concurrent_llm_calls",
     "set_llm_force_json",
     "set_llm_reasoning",

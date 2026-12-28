@@ -290,7 +290,12 @@ def test_prompt_block_catalog_lists_fixed_layout():
     # Fixed 2.0 layout: only plugin slots can be added.
     assert types == {"plugin_slot"}
     assert catalog["fixed_layout"]["system"][-1] == "character"
-    assert catalog["fixed_layout"]["user"] == ["lorebook_triggered", "memory", "passive_vision"]
+    assert catalog["fixed_layout"]["user"] == [
+        "lorebook_triggered",
+        "memory",
+        "current_situation",
+        "passive_vision",
+    ]
     section_names = {opt["name"] for opt in catalog["section_defaults"]}
     assert section_names == {"compound_rules", "output_format"}
     compound = next(opt for opt in catalog["section_defaults"] if opt["name"] == "compound_rules")

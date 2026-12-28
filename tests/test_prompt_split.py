@@ -66,6 +66,7 @@ def test_default_layout_is_fixed_system_then_user():
         ("character", "system"),
         ("lorebook_triggered", "user"),
         ("memory", "user"),
+        ("current_situation", "user"),
         ("passive_vision", "user"),
     ]
     assert all(b.type != "text" for b in blocks)

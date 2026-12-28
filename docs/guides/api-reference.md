@@ -114,6 +114,7 @@ Returns **`AreaTemplateMutationResult`** from `spawn_area_from_template`.
 | `list_registered_turn_verbs()`, `run_turn_verb(...)`, `run_turn_verb_phases(...)` | Turn verb introspection / dispatch |
 | `ActionOutcome.passive_witness_exclude_agent_ids` | Skip passive witness for named observers (1.4.0) |
 | `register_prompt_slot(name, renderer, ...)` | Named prompt layout slot |
+| `register_situation_provider(name, fn)` | Add lines to the prompt's "Current situation:" block; `fn(session, agent, area)` returns a line, lines or nothing. Rebuilt every turn, never stored in memory |
 | `register_event_listener(event, fn, *, plugin_id=...)` | Session event hook |
 | `unregister_event_listeners(plugin_id)` | Remove listeners for a plugin |
 | `emit_session_event(session, event, **payload)` | App-emitted events (e.g. `session_loaded`) |

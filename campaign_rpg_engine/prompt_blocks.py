@@ -68,6 +68,7 @@ SLOT_DESCRIPTIONS: dict[str, str] = {
     "character": "Agent name, personality, and detailed description",
     "passive_vision": "Passive vision, look hints, reachable and [far] object interactions",
     "memory": "Memory module render for the agent",
+    "current_situation": "Short lines about the agent's present state, rebuilt every turn and never stored in memory (hidden when empty)",
     "area_description": "Narrative description of the current area",
     "grid_description": "Grid bounds and coordinate instructions",
     "compound_rules": "Compound turn rules (editable as a section block)",
@@ -170,6 +171,7 @@ SYSTEM_PROMPT_LAYOUT: tuple[tuple[str, str], ...] = (
 USER_PROMPT_LAYOUT: tuple[tuple[str, str], ...] = (
     ("slot", "lorebook_triggered"),
     ("slot", "memory"),
+    ("slot", "current_situation"),
     ("slot", "passive_vision"),
 )
 FIXED_PROMPT_BLOCK_NAMES = frozenset(name for _, name in SYSTEM_PROMPT_LAYOUT + USER_PROMPT_LAYOUT)
@@ -524,6 +526,10 @@ def render_slot_block(
         return render_lorebook(book, corpus, char_budget=lorebook_char_budget)
     if block.name == "character":
         return render_character_slot(ctx, block.options)
+    if block.name == "current_situation":
+        from campaign_rpg_engine.situation import render_current_situation
+
+        return render_current_situation(agent, area, session)  # type: ignore[arg-type]
     if block.name == "passive_vision":
         return render_passive_vision_slot(
             ctx,

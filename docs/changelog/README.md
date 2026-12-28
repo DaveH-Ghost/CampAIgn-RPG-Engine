@@ -8,6 +8,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ## Unreleased
 
+- **Current situation in the prompt.** A new fixed user-prompt block, `current_situation`, sits between Memory and Passive Vision. It holds short lines about the character's present state under "Current situation:", built from the live scene every time the prompt is built and **never stored in memory**, so a line disappears as soon as it stops being true. The engine adds one itself: a character who can't walk out of a small enclosed spot gets "You are shut in by the Cage door and the Iron bars; you can't walk out." (things you can act on first; hidden objects never named). Plugins add their own with `register_situation_provider(name, fn)`. Hidden when empty. Groundwork for Affinity 3.
 - **Area events can carry a fact mark and who they're about.** `Session.emit_area_event(text, fact=True, about=[...])` (and `broadcast_area_event`) mark an event as an engine fact (something that certainly happened, e.g. "Goblin 3 downed Bran") and list the agents it concerns (by id or name, stored as ids). Both go into each recipient's `WitnessedEvent` (`fact`, `about`), into `Area.recent_events` (`AreaEventRecord.fact` / `.about`), into the `area_event` session event, and through save/load. Both are optional; existing memory modules ignore them, and saves without them load as before. Groundwork for Affinity 3.
 
 ---
