@@ -200,6 +200,8 @@ def serialize_agent_for_save(agent: Agent, *, area_id: str) -> dict[str, Any]:
         "blocks_movement": agent.blocks_movement,
         "movement_exceptions": list(agent.movement_exceptions),
         "is_player": agent.is_player,
+        "inactive": agent.inactive,
+        "inactive_since_turn": agent.inactive_since_turn,
         "private_data": agent.private_data,
         "area_id": area_id,
         "memory": {
@@ -237,8 +239,14 @@ def deserialize_agent(data: dict[str, Any]) -> Agent:
         blocks_movement=bool(data.get("blocks_movement", False)),
         movement_exceptions=list(data.get("movement_exceptions", [])),
         is_player=bool(data.get("is_player", False)),
+        inactive=bool(data.get("inactive", False)),
+        inactive_since_turn=_optional_int(data.get("inactive_since_turn")),
         private_data=data.get("private_data", ""),
     )
+
+
+def _optional_int(value: Any) -> int | None:
+    return None if value is None else int(value)
 
 
 def _prepare_session_for_save(session: object) -> None:

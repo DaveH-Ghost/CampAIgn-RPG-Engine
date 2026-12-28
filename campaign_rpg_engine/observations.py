@@ -78,12 +78,15 @@ def broadcast_actor_turn(
 
     Emits one witnessed event per observable step (see ``observable_witness_steps``).
     Emote steps use per-observer target phrasing (``you`` for the emote target).
+    Inactive observers are skipped (they record nothing).
     """
     witness_steps = observable_witness_steps(steps)
     if not witness_steps:
         return
 
     for observer in area.agents:
+        if observer.inactive:
+            continue
         if not can_observe_agent(observer, actor, area):
             continue
         for step in witness_steps:
@@ -116,6 +119,7 @@ def broadcast_area_event(
     Uses a pseudo-actor so area events are distinct from agent passive_result.
     *fact* marks an engine fact (this certainly happened); *about* lists the
     agent ids the event concerns. Memory modules that don't use them ignore them.
+    Inactive agents are skipped (they record nothing).
     """
     if not agents:
         return
@@ -130,4 +134,6 @@ def broadcast_area_event(
         about=tuple(about),
     )
     for agent in agents:
+        if agent.inactive:
+            continue
         agent.memory.record_observation(event, observer_id=agent.id)

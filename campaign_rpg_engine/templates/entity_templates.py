@@ -68,6 +68,7 @@ def export_agent_template(
         "blocks_movement": agent.blocks_movement,
         "movement_exceptions": list(agent.movement_exceptions),
         "is_player": agent.is_player,
+        "inactive": agent.inactive,
         "memory_module": agent.memory.module_id,
         "private_data": agent.private_data,
         "include_memory": include_memory,
@@ -291,6 +292,8 @@ def spawn_agent_from_template(
         return WorldMutationResult(ok=False, message=message, area_id=resolved_area)
     if template.get("private_data"):
         agent.private_data = str(template["private_data"])
+    if template.get("inactive"):
+        agent.inactive = True
     session._register_agent(agent, area_id=area_id)
     session._emit_event("agent_created", agent=agent, area_id=resolved_area)
     return WorldMutationResult(

@@ -52,6 +52,7 @@ from campaign_rpg_engine.simulation import next_turn_number_for_agent, run_compo
 from campaign_rpg_engine.snapshot import DEFAULT_AREA_ID
 
 __all__ = [
+    "AGENT_INACTIVE_ERROR_CODE",
     "DEFAULT_AREA_ID",
     "DecorationMutationResult",
     "Session",
@@ -59,6 +60,9 @@ __all__ = [
     "TurnResult",
     "WorldMutationResult",
 ]
+
+AGENT_INACTIVE_ERROR_CODE = "agent_inactive"
+"""``error_code`` when a turn is refused because the agent is inactive."""
 
 
 @dataclass(frozen=True)
@@ -478,6 +482,59 @@ class Session:
         names = ", ".join(agent.name for agent in recipients)
         return SessionResult(ok=True, message=f"Area event to {names}: {cleaned}")
 
+    def set_agent_inactive(self, name_or_id: str, inactive: bool = True) -> SessionResult:
+        """
+        Make an agent inactive (asleep) or active again. GM tool.
+
+        Inactive agents take no turns (``gate_agent_turn`` refuses them, so the
+        app makes no AI call) and record nothing: no witnessed actions, no area
+        events. Other agents still see them.
+
+        When an inactive agent becomes active, it catches up on its area's
+        ``recent_events`` from after the turn it went inactive (all of them if
+        it started inactive); events from that same turn count as already seen. Those events go into its memory with their original
+        turn, fact mark and about ids.
+        """
+        agent = self.get_agent(name_or_id)
+        if agent is None:
+            return SessionResult(ok=False, message=f"Agent {name_or_id!r} not found.")
+        if agent.inactive == inactive:
+            state = "inactive" if inactive else "active"
+            return SessionResult(ok=True, message=f"{agent.name} is already {state}.")
+
+        if inactive:
+            agent.inactive = True
+            agent.inactive_since_turn = self.session_turn
+            self._emit_event("agent_inactive_changed", agent=agent, inactive=True, caught_up=0)
+            return SessionResult(ok=True, message=f"{agent.name} is now inactive.")
+
+        since = agent.inactive_since_turn
+        agent.inactive = False
+        agent.inactive_since_turn = None
+        missed = [
+            event
+            for event in self.get_area_for_agent(agent).recent_events
+            if since is None or event.session_turn > since
+        ]
+        from campaign_rpg_engine.observations import broadcast_area_event
+
+        for event in missed:
+            broadcast_area_event(
+                session_turn=event.session_turn,
+                text=event.text,
+                agents=[agent],
+                fact=event.fact,
+                about=event.about,
+            )
+        self._emit_event(
+            "agent_inactive_changed", agent=agent, inactive=False, caught_up=len(missed)
+        )
+        message = f"{agent.name} is now active."
+        if missed:
+            count = len(missed)
+            message += f" Caught up on {count} recent event{'s' if count != 1 else ''}."
+        return SessionResult(ok=True, message=message)
+
     def set_entity_private_data(self, entity_id: str, private_data: str) -> SessionResult:
         """
         Set app-owned private data on an agent or object.
@@ -879,6 +936,12 @@ class Session:
     def _gate_agent_turn(self, agent: Agent) -> SessionResult:
         from campaign_rpg_engine.memory_modules.rolling_summary import MemoryConsolidationError
 
+        if agent.inactive:
+            return SessionResult(
+                ok=False,
+                message=f"{agent.name} is inactive; make them active to take a turn.",
+                error_code=AGENT_INACTIVE_ERROR_CODE,
+            )
         try:
             agent.memory.ensure_ready_for_turn()
         except MemoryConsolidationError as exc:

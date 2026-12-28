@@ -32,7 +32,8 @@ CI enforces export drift via `tests/test_public_api_surface.py`.
 | `from_profile(profile)` | New session from profile |
 | `from_snapshot(data)` | Restore from save dict |
 | `run_compound_turn(turn, *, agent_id=None)` | Execute one compound turn |
-| `gate_agent_turn(name_or_id=None)` | Pre-turn checks (memory consolidation) |
+| `gate_agent_turn(name_or_id=None)` | Pre-turn checks (inactive agent, memory consolidation) |
+| `set_agent_inactive(name_or_id, inactive=True)` | Make an agent inactive (no turns, no AI calls, records nothing) or active again; waking catches it up on the area's `recent_events` it missed |
 | `build_prompt(name_or_id=None)` | LLM prompt string |
 | `build_prompt_context_for_agent(...)` | Structured prompt context |
 | `snapshot(*, include_private=False, ...)` | Client JSON view |

@@ -88,6 +88,7 @@ def serialize_agent(
         "blocks_movement": agent.blocks_movement,
         "movement_exceptions": list(agent.movement_exceptions),
         "is_player": agent.is_player,
+        "inactive": agent.inactive,
         "private_data": agent.private_data,
     }
     if area_id is not None:

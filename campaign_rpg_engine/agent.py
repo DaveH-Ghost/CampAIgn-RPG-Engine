@@ -87,6 +87,25 @@ class Agent:
     Same simulation rules as other agents; skips LLM when running a turn.
     """
 
+    inactive: bool = False
+    """
+    Inactive (asleep) agent: takes no turns, so no AI calls, and records nothing.
+
+    Other agents can still see it. Its memory module receives no turns and no
+    witnessed events while inactive. Flip it with ``Session.set_agent_inactive``,
+    which also catches the agent up on the area's ``recent_events`` when it
+    becomes active again.
+    """
+
+    inactive_since_turn: int | None = None
+    """
+    ``session_turn`` when the agent went inactive (set by ``set_agent_inactive``).
+
+    On waking, area events from later turns are caught up. ``None`` while
+    active, or when the agent started inactive (catch up on all of the area's
+    recent events).
+    """
+
     private_data: str = ""
     """
     Opaque app-owned text (health, stats, etc.).
