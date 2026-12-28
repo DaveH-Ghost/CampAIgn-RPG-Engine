@@ -202,9 +202,8 @@ def test_compound_prompt_includes_turn_fields():
 
 def test_interact_on_a_person_explains_what_to_do_instead():
     import pytest
-    from pydantic import ValidationError
-
     from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
+    from pydantic import ValidationError
 
     with pytest.raises(ValidationError) as err:
         AgentCompoundTurn(reasoning=".", action="interact", target="agent_goblin_01")
