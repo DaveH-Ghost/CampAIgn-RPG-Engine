@@ -2,7 +2,7 @@
 
 Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
-**Current:** [v2.0.1-changelog.md](v2.0.1-changelog.md) — clearer prompt rules (interact, emotes) and no failed turn for an empty `reasoning`. Upgrading from 1.7: see [v2.0.0-changelog.md](v2.0.0-changelog.md).
+**Current:** [v2.0.2-changelog.md](v2.0.2-changelog.md) — movement fixes (no walking through walls at unlimited speed, no diagonal squeeze between blocked corners) and a clearer error for interact on a person. Upgrading from 1.7: see [v2.0.0-changelog.md](v2.0.0-changelog.md).
 
 ---
 
@@ -16,6 +16,7 @@ Nothing yet.
 
 | Version | Summary |
 |---------|---------|
+| [2.0.2](v2.0.2-changelog.md) | Unlimited speed no longer passes through walls; no diagonal squeeze between two blocked corners; interact on a person explains what to do instead |
 | [2.0.1](v2.0.1-changelog.md) | Positive interact rule; emotes read after the character's name (no more "Hilda leveled my spear"); null/missing `reasoning` no longer fails a turn |
 | [2.0.0](v2.0.0-changelog.md) | Local provider; Affinity 2.0; `auto` / locked-schema structured output; fixed system + user prompt; cache-friendly memory; D&D defaults; request time limit; OpenRouter session id |
 | [1.7.6](v1.7.6-changelog.md) | Emote phrasing; session-scoped delete-agent; delete-area clears contents; agent template preserve id |

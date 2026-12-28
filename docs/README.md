@@ -2,7 +2,7 @@
 
 **CampAIgn-RPG-Engine** is a grid-based LLM agent simulation engine with a stable **`campaign_rpg_engine`** library API. The GM host is **[CampAIgn-RPG-Studio](https://github.com/DaveH-Ghost/CampAIgn-RPG-Studio)** (GitHub only) — it owns the world/session today and ships a player join client at `/play/generic/`.
 
-**Current release:** **2.0.1** — fixes to the interact and emote rules and to turns with an empty `reasoning` ([v2.0.1 notes](changelog/v2.0.1-changelog.md)). 2.0 brought local model support, Affinity 2.0 memory, structured output, cache-friendly prompts and D&D-style defaults: see [v2.0.0 notes](changelog/v2.0.0-changelog.md), including upgrading from 1.7. See [changelog index](changelog/README.md). Library-first since 1.0; [Migration 0.7 → 1.0](MIGRATION-0.7-to-1.0.md) still applies for older upgrades.
+**Current release:** **2.0.2** — movement fixes: no walking through walls at unlimited speed and no diagonal squeeze between blocked corners ([v2.0.2 notes](changelog/v2.0.2-changelog.md)); 2.0.1 fixed the interact and emote rules ([v2.0.1 notes](changelog/v2.0.1-changelog.md)). 2.0 brought local model support, Affinity 2.0 memory, structured output, cache-friendly prompts and D&D-style defaults: see [v2.0.0 notes](changelog/v2.0.0-changelog.md), including upgrading from 1.7. See [changelog index](changelog/README.md). Library-first since 1.0; [Migration 0.7 → 1.0](MIGRATION-0.7-to-1.0.md) still applies for older upgrades.
 
 ---
 
