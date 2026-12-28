@@ -14,7 +14,7 @@ Each agent has a **`Memory`** instance backed by a pluggable module:
 | `salient_turns` | Char-budget retention with salience |
 | `rolling_summary` | Periodic LLM consolidation into summary + detail tail |
 | `affinity` | Relationships (-10…+10) + rolling summary; parallel Call A (chronicle) / Call B (affinity deltas) each interval |
-| `affinity_2` | **Affinity 2.0** (2.0 dev): like `affinity`, but relationship lines only for agents with a non-zero score or a summary; affinity updates only for agents who spoke near, acted toward, were targeted by, or were mentioned by the owner (Call B is skipped when nobody did); relationship summaries are merged instead of replaced; verbatim detail capped by `memory-budget` (default 3000 chars, newest first). Defaults: interval 10, summary max 4000, tail 2, relationship summary max 400. |
+| `affinity_2` | **Affinity 2.0** (2.0 dev): like `affinity`, but relationship lines only for agents with a non-zero score or a summary; affinity updates only for agents who spoke near, acted toward, were targeted by, or were mentioned by the owner (Call B is skipped when nobody did); relationship summaries are merged instead of replaced; verbatim detail capped by `memory-budget` (default 3000 chars, newest first). Defaults: interval 10, summary max 2000, tail 2, relationship summary max 400. |
 
 ### Create agent with module
 
