@@ -198,3 +198,16 @@ def test_compound_prompt_includes_turn_fields():
     assert '"action"' in prompt
     assert '"look"' in prompt
     assert "Memory:" in prompt
+
+
+def test_interact_on_a_person_explains_what_to_do_instead():
+    import pytest
+    from pydantic import ValidationError
+
+    from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
+
+    with pytest.raises(ValidationError) as err:
+        AgentCompoundTurn(reasoning=".", action="interact", target="agent_goblin_01")
+    text = str(err.value)
+    assert "interact is for objects in the room, not people" in text
+    assert '"action": "verb"' in text

@@ -156,6 +156,13 @@ class AgentCompoundTurn(BaseModel):
             if not self.target or not str(self.target).strip():
                 raise ValueError("ERR:INVALID_TARGET: interact requires target object id")
             if not self.verb or not str(self.verb).strip():
+                if str(self.target).strip().startswith("agent_"):
+                    raise ValueError(
+                        "ERR:INVALID_TARGET: interact is for objects in the room, not people "
+                        f"({str(self.target).strip()}). To get something from a person, ask them "
+                        'with "say"; actions on people (attack, give, search...) use '
+                        '"action": "verb" with the verb listed in your prompt.'
+                    )
                 raise ValueError("ERR:INVALID_TARGET: interact requires verb")
         elif self.action == "emote":
             if not self.verb or not str(self.verb).strip():
