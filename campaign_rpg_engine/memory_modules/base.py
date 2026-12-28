@@ -40,6 +40,10 @@ class MemoryRecordContext:
     appearance: str = ""
     """Other agents in the area: (name, passive_description)."""
     other_agents: tuple[tuple[str, str], ...] = ()
+    """Session turn of this own turn (same numbering as ``WitnessedEvent.session_turn``).
+
+    ``None`` when the caller doesn't know it (direct ``Memory.record_turn`` calls)."""
+    session_turn: int | None = None
 
 
 @dataclass(frozen=True)

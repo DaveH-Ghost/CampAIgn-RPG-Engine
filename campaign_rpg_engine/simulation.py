@@ -337,6 +337,7 @@ def commit_turn_record(
             for other in commit_area.agents
             if other.id != agent.id
         ),
+        session_turn=session_turn,
     )
 
     witness_session = session_turn if session_turn is not None else record.turn_number

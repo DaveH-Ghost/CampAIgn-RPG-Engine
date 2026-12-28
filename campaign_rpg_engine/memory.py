@@ -93,6 +93,7 @@ class Memory:
         personality: str = "",
         appearance: str = "",
         other_agents: tuple[tuple[str, str], ...] = (),
+        session_turn: int | None = None,
     ) -> None:
         self._module.record_turn(
             record,
@@ -104,6 +105,7 @@ class Memory:
                 personality=personality,
                 appearance=appearance,
                 other_agents=other_agents,
+                session_turn=session_turn,
             ),
         )
 
