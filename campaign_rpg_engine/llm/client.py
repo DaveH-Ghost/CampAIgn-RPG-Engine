@@ -411,6 +411,64 @@ def get_llm_request_timeout() -> float | None:
     return value
 
 
+# Reply length cap. Set far above any real reply (turns ~1,000 output tokens,
+# the Affinity 3 writer ~1,500), so only a runaway reaches it: on Dec 29 a turn
+# reply ran to ~230,000 characters of junk and stalled the game for minutes.
+# Hidden reasoning counts toward it on OpenRouter, hence the extra room.
+LLM_MAX_REPLY_TOKENS_ENV = "LLM_MAX_REPLY_TOKENS"
+DEFAULT_LLM_MAX_REPLY_TOKENS = 32_000
+HIGH_REASONING_MAX_REPLY_TOKENS = 64_000
+REPLY_TOO_LONG_CODE = "ERR:REPLY_TOO_LONG"
+
+
+def get_llm_max_reply_tokens() -> int | None:
+    """Most output tokens one reply may use, or ``None`` for no cap.
+
+    ``LLM_MAX_REPLY_TOKENS`` overrides the default (32,000; 64,000 when
+    ``LLM_REASONING`` is ``high`` or ``xhigh``). ``0`` / ``off`` / ``none``
+    disables the cap. Invalid values fall back to the default.
+    """
+    default = (
+        HIGH_REASONING_MAX_REPLY_TOKENS
+        if get_llm_reasoning() in ("high", "xhigh")
+        else DEFAULT_LLM_MAX_REPLY_TOKENS
+    )
+    raw = os.getenv(LLM_MAX_REPLY_TOKENS_ENV, "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("0", "off", "none", "no", "false"):
+        return None
+    try:
+        value = int(float(raw))
+    except ValueError:
+        return default
+    return value if value > 0 else None
+
+
+def _reply_cap_kwargs(max_tokens: int | None) -> dict:
+    """``max_tokens`` for one request: the call's own cap (a call that knows its
+    reply is tiny, like the line reader) or the global one."""
+    cap = max_tokens if max_tokens is not None else get_llm_max_reply_tokens()
+    return {"max_tokens": int(cap)} if cap else {}
+
+
+def _check_reply_length(response: object, kwargs: dict) -> None:
+    """Raise when the reply was cut off by the cap (a runaway, never a real reply)."""
+    try:
+        choice = response.choices[0]  # type: ignore[attr-defined]
+        reason = choice.finish_reason
+    except (AttributeError, IndexError, TypeError):
+        return
+    if reason == "length" and "max_tokens" in kwargs:
+        content = getattr(getattr(choice, "message", None), "content", None) or ""
+        raise LLMParseError(
+            f"{REPLY_TOO_LONG_CODE}: the model's reply ran past {kwargs['max_tokens']:,} tokens "
+            f"and was cut off ({LLM_MAX_REPLY_TOKENS_ENV}); nothing was applied. "
+            "This is a runaway reply; trying again usually works.",
+            raw_response=content[:2000],
+        )
+
+
 def _client_limits() -> dict:
     return {"timeout": get_llm_request_timeout(), "max_retries": LLM_MAX_RETRIES}
 
@@ -1040,8 +1098,12 @@ def get_structured_turn(
     model: str | None = None,
     temperature: float = 0.7,
     response_schema: dict | None = None,
+    max_tokens: int | None = None,
 ) -> LLMResponse:
     """Send prompt to LLM and parse JSON into the given Pydantic schema.
+
+    *max_tokens* caps this reply (default: :func:`get_llm_max_reply_tokens`); a
+    reply cut off by the cap raises ``LLMParseError`` (``ERR:REPLY_TOO_LONG``).
 
     *response_schema* is an optional JSON Schema dict to send instead of the
     model's static schema (local provider json_schema mode only); the reply is
@@ -1055,6 +1117,7 @@ def get_structured_turn(
     client = get_llm_client()
     model = resolve_llm_model(model)
     response_format = build_response_format(schema, response_schema)
+    cap = _reply_cap_kwargs(max_tokens)
 
     try:
         response = client.chat.completions.create(
@@ -1062,10 +1125,12 @@ def get_structured_turn(
             messages=messages,
             temperature=temperature,
             response_format=response_format,
+            **cap,
             **_openrouter_request_kwargs(),
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
+    _check_reply_length(response, cap)
 
     content = response.choices[0].message.content
     if not content:
@@ -1099,22 +1164,30 @@ def get_text_completion(
     prompt: str,
     model: str | None = None,
     temperature: float = 0.7,
+    max_tokens: int | None = None,
 ) -> LLMResponse:
-    """Send prompt to LLM; entire message content is the response text."""
+    """Send prompt to LLM; entire message content is the response text.
+
+    *max_tokens* caps this reply (default: :func:`get_llm_max_reply_tokens`); a
+    reply cut off by the cap raises ``LLMParseError`` (``ERR:REPLY_TOO_LONG``).
+    """
     messages = build_chat_messages(prompt)
     _assert_messages_within_budget(messages)
     client = get_llm_client()
     model = resolve_llm_model(model)
+    cap = _reply_cap_kwargs(max_tokens)
 
     try:
         response = client.chat.completions.create(
             model=model,
             messages=messages,
             temperature=temperature,
+            **cap,
             **_openrouter_request_kwargs(),
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
+    _check_reply_length(response, cap)
 
     content = response.choices[0].message.content
     if not content or not content.strip():

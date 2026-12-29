@@ -34,6 +34,9 @@ MAX_TAGS = 20
 CACHE_SIZE = 500
 """Recent lines whose reading is kept for other listeners."""
 READ_WAIT_SECONDS = 30.0
+READER_MAX_TOKENS = 4000
+"""Reply cap for the reader: its real reply is 2-4 tokens; the rest is room for a
+model that thinks before answering. Only a runaway reaches it."""
 """How long a character's turn waits for readings still running."""
 
 READER_INSTRUCTIONS = """Does this line from a role-playing game ask someone to recall or tell about the past? It can be a question or a request ("tell me about...") in any language. Plans, greetings, orders for now and statements don't count.
@@ -123,7 +126,7 @@ def call_line_reader(prompt: str, *, turn_number: int = 0) -> str:
     from campaign_rpg_engine.llm.client import get_text_completion
     from campaign_rpg_engine.log_utils import log_turn
 
-    response = get_text_completion(prompt, temperature=0.0)
+    response = get_text_completion(prompt, temperature=0.0, max_tokens=READER_MAX_TOKENS)
     tokens = None
     if response.total_tokens is not None:
         tokens = {
