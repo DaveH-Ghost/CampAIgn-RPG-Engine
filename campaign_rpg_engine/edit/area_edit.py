@@ -30,6 +30,7 @@ from campaign_rpg_engine.edit.field_appliers import (
     parse_move_speed,
     parse_movement_exceptions,
     parse_position,
+    parse_tags,
 )
 
 # Backward-compat re-exports (helpers relocated to field_appliers in 1.6.0).
@@ -136,6 +137,7 @@ _HANDLER_PARAM_EXCLUDED_FIELDS = frozenset(
         "passive",
         "blocks-movement",
         "movement-exception",
+        "tags",
         "width",
         "height",
         "hidden",
@@ -296,6 +298,7 @@ def create_object_from_args(area: Area, arg: str) -> tuple[Object | None, str]:
             "passive",
             "blocks-movement",
             "movement-exception",
+            "tags",
             "width",
             "height",
             "hidden",
@@ -420,6 +423,7 @@ def edit_object_for_session(session: Session, arg: str) -> str:
             "area",
             "blocks-movement",
             "movement-exception",
+            "tags",
             "width",
             "height",
             "hidden",
@@ -504,6 +508,7 @@ def edit_object_from_args(area: Area, arg: str) -> str:
             "pos",
             "blocks-movement",
             "movement-exception",
+            "tags",
             "width",
             "height",
             "hidden",
@@ -597,6 +602,7 @@ def create_agent_from_args(area: Area, arg: str) -> tuple[Agent | None, str]:
             "at",
             "blocks-movement",
             "movement-exception",
+            "tags",
             "player",
         },
     )
@@ -755,6 +761,7 @@ def edit_agent_for_session(session: Session, arg: str) -> EditAgentResult:
             "area",
             "blocks-movement",
             "movement-exception",
+            "tags",
             "player",
         },
     )
@@ -847,6 +854,7 @@ def edit_agent_from_args(area: Area, arg: str) -> EditAgentResult:
             "pos",
             "blocks-movement",
             "movement-exception",
+            "tags",
             "player",
         },
     )
@@ -953,7 +961,7 @@ def create_area_from_args(session: Session, arg: str):
 
     fields, err = parse_field_tokens(
         tokens,
-        {"id", "desc", "width", "height", "min-x", "min-y", "max-x", "max-y"},
+        {"id", "desc", "tags", "width", "height", "min-x", "min-y", "max-x", "max-y"},
     )
     if err:
         return AreaMutationResult(ok=False, message=err)
@@ -977,6 +985,7 @@ def create_area_from_args(session: Session, arg: str):
         area_id,
         description=fields.get("desc", ""),
         bounds=bounds,
+        tags=parse_tags(fields["tags"]) if "tags" in fields else None,
     )
 
 
@@ -1010,7 +1019,7 @@ def edit_area_from_args(session: Session, arg: str):
 
     fields, err = parse_field_tokens(
         tokens[1:],
-        {"desc", "width", "height", "min-x", "min-y", "max-x", "max-y"},
+        {"desc", "tags", "width", "height", "min-x", "min-y", "max-x", "max-y"},
     )
     if err:
         return AreaMutationResult(ok=False, message=err)
@@ -1037,6 +1046,7 @@ def edit_area_from_args(session: Session, arg: str):
         session,
         area_id,
         description=description,
+        tags=parse_tags(fields["tags"]) if "tags" in fields else None,
         width=width,
         height=height,
         min_x=min_x,

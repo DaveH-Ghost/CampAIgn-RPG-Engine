@@ -104,6 +104,7 @@ def create_area_in_session(
     min_x: int = 0,
     min_y: int = 0,
     bounds: GridBounds | None = None,
+    tags: list[str] | None = None,
 ) -> AreaMutationResult:
     """Create a new area (same rules as ``create-area`` CLI)."""
     id_err = validate_area_id(area_id)
@@ -129,6 +130,10 @@ def create_area_in_session(
         min_y=bounds.min_y,
         area_description=description,
     )
+    if tags:
+        from campaign_rpg_engine.edit.field_appliers import parse_tags
+
+        session.areas[area_id].tags = parse_tags(tags)
     session.active_area_id = area_id
     return AreaMutationResult(
         ok=True,
@@ -151,8 +156,9 @@ def edit_area_in_session(
     min_y: int | None = None,
     max_x: int | None = None,
     max_y: int | None = None,
+    tags: list[str] | None = None,
 ) -> AreaMutationResult:
-    """Update area description and/or grid bounds (typed API)."""
+    """Update area description, tags and/or grid bounds (typed API)."""
     cleaned = area_id.strip()
     id_err = validate_area_id(cleaned)
     if id_err:
@@ -163,6 +169,7 @@ def edit_area_in_session(
 
     if (
         description is None
+        and tags is None
         and width is None
         and height is None
         and min_x is None
@@ -177,6 +184,10 @@ def edit_area_in_session(
 
     if description is not None:
         area.area_description = description
+    if tags is not None:
+        from campaign_rpg_engine.edit.field_appliers import parse_tags
+
+        area.tags = parse_tags(tags)
 
     if any(v is not None for v in (width, height, min_x, min_y, max_x, max_y)):
         merged: dict[str, str] = {}

@@ -25,6 +25,7 @@ from campaign_rpg_engine.edit.field_appliers import (
     generate_object_id,
     parse_bool_field,
     parse_move_speed,
+    parse_tags,
 )
 from campaign_rpg_engine.memory import Memory
 from campaign_rpg_engine.memory_modules.registry import format_memory_module_label
@@ -67,6 +68,7 @@ def create_object_in_area(
     height: int = 1,
     blocks_movement: bool | None = None,
     movement_exceptions: list[str] | None = None,
+    tags: list[str] | None = None,
     hidden: bool | None = None,
     actions: dict[str, ObjectAction] | None = None,
     object_id: str | None = None,
@@ -94,6 +96,8 @@ def create_object_in_area(
         fields["blocks-movement"] = "true" if blocks_movement else "false"
     if movement_exceptions:
         fields["movement-exception"] = ",".join(movement_exceptions)
+    if tags:
+        fields["tags"] = ",".join(tags)
     if hidden is not None:
         fields["hidden"] = "true" if hidden else "false"
 
@@ -172,6 +176,7 @@ def create_agent_in_area(
     memory_summary_tail: int | None = None,
     blocks_movement: bool | None = None,
     movement_exceptions: list[str] | None = None,
+    tags: list[str] | None = None,
     is_player: bool | None = None,
     memory: Memory | None = None,
     allow_duplicate_name: bool = False,
@@ -218,6 +223,8 @@ def create_agent_in_area(
         fields["blocks-movement"] = "true" if blocks_movement else "false"
     if movement_exceptions:
         fields["movement-exception"] = ",".join(movement_exceptions)
+    if tags:
+        fields["tags"] = ",".join(tags)
     if is_player is not None:
         fields["player"] = "true" if is_player else "false"
 
@@ -348,6 +355,7 @@ def create_object_from_fields(area: Area, fields: dict[str, str]) -> tuple[Objec
         height=height,
         blocks_movement=blocks_movement,
         movement_exceptions=movement_exceptions,
+        tags=parse_tags(fields["tags"]) if "tags" in fields else None,
         hidden=hidden,
         actions=actions,
     )
@@ -405,6 +413,7 @@ def create_agent_from_fields(area: Area, fields: dict[str, str]) -> tuple[Agent 
         move_speed=move_speed,
         blocks_movement=blocks_movement,
         movement_exceptions=movement_exceptions,
+        tags=parse_tags(fields["tags"]) if "tags" in fields else None,
         is_player=is_player,
         memory=memory,
     )

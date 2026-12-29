@@ -72,10 +72,13 @@ class Area:
         *,
         bounds: GridBounds | None = None,
         area_description: str = DEFAULT_AREA_DESCRIPTION,
+        tags: list[str] | None = None,
     ) -> None:
         grid = bounds if bounds is not None else GridBounds()
         self.bounds = grid
         self.area_description = area_description
+        self.tags: list[str] = list(tags or [])
+        """GM tags ("room", "kitchen"): used by memory lookups."""
         self.agents: list[Agent] = []
         self.objects: list[Object] = []
         self.decorations: list[Decoration] = []

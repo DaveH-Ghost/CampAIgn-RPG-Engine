@@ -44,6 +44,7 @@ __all__ = [
     "parse_move_speed",
     "parse_bool_field",
     "parse_movement_exceptions",
+    "parse_tags",
     "_apply_movement_fields",
     "_apply_hidden_fields",
     "_parse_footprint_dims",
@@ -149,6 +150,17 @@ def parse_movement_exceptions(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
+def parse_tags(value: str | list[str] | None) -> list[str]:
+    """Comma-separated (or a list of) tags: trimmed, lower case, no repeats, order kept."""
+    parts = value.split(",") if isinstance(value, str) else list(value or [])
+    out: list[str] = []
+    for part in parts:
+        tag = str(part).strip().lower()
+        if tag and tag not in out:
+            out.append(tag)
+    return out
+
+
 def _apply_movement_fields(
     entity: Agent | Object,
     fields: dict[str, str],
@@ -168,6 +180,12 @@ def _apply_movement_fields(
         if exceptions != entity.movement_exceptions:
             entity.movement_exceptions = exceptions
             changes.append("movement-exception")
+
+    if "tags" in fields:
+        tags = parse_tags(fields["tags"])
+        if tags != entity.tags:
+            entity.tags = tags
+            changes.append("tags")
     return None
 
 

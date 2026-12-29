@@ -134,6 +134,7 @@ def deserialize_object(data: dict[str, Any]) -> Object:
         appearance=data.get("appearance", ""),
         blocks_movement=bool(data.get("blocks_movement", True)),
         movement_exceptions=list(data.get("movement_exceptions", [])),
+        tags=list(data.get("tags", [])),
         width=int(data.get("width", 1)),
         height=int(data.get("height", 1)),
         hidden=bool(data.get("hidden", False)),
@@ -176,6 +177,7 @@ def deserialize_area(area_id: str, data: dict[str, Any]) -> Area:
             max_y=int(grid["max_y"]),
         ),
         area_description=data["area_description"],
+        tags=list(data.get("tags", [])),
     )
     for obj_data in data.get("objects", []):
         area.add_object(deserialize_object(obj_data))
@@ -239,6 +241,7 @@ def deserialize_agent(data: dict[str, Any]) -> Agent:
         move_speed=data.get("move_speed"),
         blocks_movement=bool(data.get("blocks_movement", False)),
         movement_exceptions=list(data.get("movement_exceptions", [])),
+        tags=list(data.get("tags", [])),
         is_player=bool(data.get("is_player", False)),
         inactive=bool(data.get("inactive", False)),
         inactive_since_turn=_optional_int(data.get("inactive_since_turn")),

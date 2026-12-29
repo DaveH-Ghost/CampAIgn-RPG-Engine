@@ -1043,6 +1043,7 @@ class Session:
         height: int = 1,
         blocks_movement: bool | None = None,
         movement_exceptions: list[str] | None = None,
+        tags: list[str] | None = None,
         hidden: bool | None = None,
         actions: dict[str, ObjectAction] | None = None,
         object_id: str | None = None,
@@ -1061,6 +1062,7 @@ class Session:
             height=height,
             blocks_movement=blocks_movement,
             movement_exceptions=movement_exceptions,
+            tags=tags,
             hidden=hidden,
             actions=actions,
             object_id=object_id,
@@ -1096,6 +1098,7 @@ class Session:
         memory_summary_tail: int | None = None,
         blocks_movement: bool | None = None,
         movement_exceptions: list[str] | None = None,
+        tags: list[str] | None = None,
         is_player: bool | None = None,
     ) -> WorldMutationResult:
         area, err = self._resolve_edit_area(area_id)
@@ -1118,6 +1121,7 @@ class Session:
             memory_summary_tail=memory_summary_tail,
             blocks_movement=blocks_movement,
             movement_exceptions=movement_exceptions,
+            tags=tags,
             is_player=is_player,
         )
         if agent is not None:
@@ -1259,6 +1263,7 @@ class Session:
         height: int | None = None,
         blocks_movement: bool | None = None,
         movement_exceptions: list[str] | None = None,
+        tags: list[str] | None = None,
         hidden: bool | None = None,
     ) -> WorldMutationResult:
         fields: dict[str, str] = {}
@@ -1282,6 +1287,8 @@ class Session:
             fields["blocks-movement"] = "true" if blocks_movement else "false"
         if movement_exceptions is not None:
             fields["movement-exception"] = ",".join(movement_exceptions)
+        if tags is not None:
+            fields["tags"] = ",".join(tags)
         if hidden is not None:
             fields["hidden"] = "true" if hidden else "false"
         result = edit_object_with_fields(self, object_id, fields)
@@ -1302,11 +1309,13 @@ class Session:
         height: int = 5,
         min_x: int = 0,
         min_y: int = 0,
+        tags: list[str] | None = None,
     ) -> WorldMutationResult:
         result = create_area_in_session(
             self,
             area_id,
             description=description,
+            tags=tags,
             width=width,
             height=height,
             min_x=min_x,
@@ -1329,11 +1338,13 @@ class Session:
         min_y: int | None = None,
         max_x: int | None = None,
         max_y: int | None = None,
+        tags: list[str] | None = None,
     ) -> WorldMutationResult:
         result = edit_area_in_session(
             self,
             area_id,
             description=description,
+            tags=tags,
             width=width,
             height=height,
             min_x=min_x,
@@ -1369,6 +1380,7 @@ class Session:
         area_id: str | None = None,
         blocks_movement: bool | None = None,
         movement_exceptions: list[str] | None = None,
+        tags: list[str] | None = None,
         is_player: bool | None = None,
     ) -> WorldMutationResult:
         from campaign_rpg_engine.edit.area_edit import (
@@ -1421,6 +1433,8 @@ class Session:
             fields["blocks-movement"] = "true" if blocks_movement else "false"
         if movement_exceptions is not None:
             fields["movement-exception"] = ",".join(movement_exceptions)
+        if tags is not None:
+            fields["tags"] = ",".join(tags)
         if is_player is not None:
             fields["player"] = "true" if is_player else "false"
 

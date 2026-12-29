@@ -60,6 +60,8 @@ class Object:
     """When True, other movers cannot enter any footprint tile (unless excepted)."""
 
     movement_exceptions: list[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
+    """GM tags ("table", "guard"): used by memory lookups, never shown as rules."""
     """Entity ids allowed to pass through or stand on this object's tiles."""
 
     width: int = 1

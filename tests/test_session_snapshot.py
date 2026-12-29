@@ -193,6 +193,7 @@ def test_serialize_agent_public_fields():
         "move_speed",
         "blocks_movement",
         "movement_exceptions",
+        "tags",
         "is_player",
         "inactive",
         "private_data",

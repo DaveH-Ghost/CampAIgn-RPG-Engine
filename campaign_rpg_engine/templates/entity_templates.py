@@ -42,6 +42,7 @@ def export_object_template(obj: Object) -> dict[str, Any]:
         "height": obj.height,
         "blocks_movement": obj.blocks_movement,
         "movement_exceptions": list(obj.movement_exceptions),
+        "tags": list(obj.tags),
         "hidden": obj.hidden,
         "private_data": obj.private_data,
         "actions_detail": {
