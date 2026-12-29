@@ -925,3 +925,29 @@ def test_writer_sees_the_big_old_memory_about_something_named():
     prompt = build_writer_prompt(graph, _batch(module), agent_name="Grixa")
     shown = prompt.split("Memories you already have (don't save these again):\n")[1]
     assert "You won the cookie contest." in shown.split("\n\n")[0]
+
+
+def test_feelings_name_the_person_and_show_once():
+    module = _module(FakeWriter())
+    _see(module, 3, 'Kai says: "Your bread is the best in town!"')
+    data = parse_writer_reply(
+        _reply(
+            relationships=[
+                {
+                    "id": "agent_kai",
+                    "change": 1,
+                    "reason": "He praised your bread as the best in town.",
+                }
+            ]
+        )
+    )
+    apply_writer_reply(module.graph, data, _batch(module))
+    reason = module.graph.memories[-1]
+    assert reason.text == "Kai praised your bread as the best in town."
+    assert "Whenever the notes show what someone is good or bad at" in build_writer_prompt(
+        module.graph, _batch(module), agent_name="Mira"
+    )
+    desk = module.render_desk(present=["agent_kai"])
+    # Shown once, as a reason on Kai's line, not again as its own line.
+    assert desk.count("Kai praised your bread as the best in town") == 1
+    assert "- Kai praised your bread" not in desk

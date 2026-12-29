@@ -296,8 +296,12 @@ def pick_desk(
 
     ranked: list[tuple[float, GraphMemory]] = []
     named_set = set(named_ids)
+    # Feelings about someone with a person line are shown there, as reasons.
+    with_line = {line.ref for line in relationship_lines}
     for memory in graph.active_memories():
         if memory.id in key_ids:
+            continue
+        if memory.kind == "feels" and with_line.intersection(memory.about):
             continue
         hits = len(focus.intersection(memory.about))
         if not hits:

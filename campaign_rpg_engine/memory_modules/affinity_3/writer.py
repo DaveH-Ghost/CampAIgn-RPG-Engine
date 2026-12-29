@@ -277,7 +277,7 @@ How to write memories:
   did: you did it.
   saw: you saw or heard it happen.
   told: someone told you. Set told_by. What someone says is a claim: "Mara told you the bridge was out", never "The bridge was out".
-  knows: your impression of what someone knows or can do ("Tomas handled greetings but struggled with prices"). If it updates a current impression, set replaces to that impression's id.
+  knows: your impression of what someone knows or can do ("Tomas handled greetings but struggled with prices"). If it updates a current impression, set replaces to that impression's id. Whenever the notes show what someone is good or bad at (a skill, a language, a habit, how they fight, how they treat people), add or update one knows impression for them.
 - about: the ids of the people, places, things and events the memory involves. Use the ids listed below. For a new place, thing or event, add it to new_dots with a short made-up id like "new_1" and use that id.
 - You are "you": never make a dot for yourself and never put yourself in about.
 - Lines marked [certain] certainly happened. That says nothing about how much they matter to you.
@@ -291,7 +291,7 @@ How to write memories:
 
 {IMPORTANCE_GUIDE}
 
-Relationships: only for people you actually dealt with in these notes and who matter to you. change is -2 to +2 (big events only for 2), reason is one past-tense sentence about what they did ("Kai waited while you found your words"), turns are where it happened, stance is optional: a short phrase with your new view of them ("rival, but respects her skill"), replacing the old one.
+Relationships: only for people you actually dealt with in these notes and who matter to you. change is -2 to +2 (big events only for 2), reason is one past-tense sentence about what they did that starts with their name ("Kai waited while you found your words", never "He waited..."), turns are where it happened, stance is optional: a short phrase with your new view of them ("rival, but respects her skill"), replacing the old one.
 
 event_notes: when several memories belong to one event (a battle, a war, a festival), give that event one line that sums all of it up ("The war killed most of the Ashford guard, including your brother Tam.").
 
@@ -651,6 +651,17 @@ def _oldest_impression_over_cap(graph: Graph, about: list[str], replaced: set[st
     return None
 
 
+_LEADING_PRONOUN = re.compile(r"^(he|she)\b", re.IGNORECASE)
+
+
+def _named_reason(reason: str, name: str) -> str:
+    """A reason that starts with "He" or "She" gets the person's name instead,
+    so it still makes sense when shown on its own."""
+    if not reason or not name:
+        return reason
+    return _LEADING_PRONOUN.sub(name, reason, count=1)
+
+
 def _int_list(value: Any) -> list[int]:
     if value is None:
         return []
@@ -940,7 +951,7 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             report.dropped.append(f"relationship with {person!r}: not in these notes")
             return
         change = clamp_change(_importance(item.get("change"), 0))
-        reason = _clean_str(item.get("reason"))
+        reason = _named_reason(_clean_str(item.get("reason")), dot.name)
         if change != 0 and reason:
             graph.add_memory(
                 reason,
