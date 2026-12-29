@@ -860,6 +860,20 @@ class Affinity3Module:
                 },
             }
 
+    def note_agent_renamed(self, agent_id: str, new_name: str) -> None:
+        """The host renamed a character: use the new name everywhere (the old one
+        stays an alias, so notes that mention it still match)."""
+        with self._state_lock:
+            if agent_id == self._owner_id:
+                self._owner_name = new_name
+                return
+            if agent_id in self._directory:
+                self._directory[agent_id] = new_name
+            dot_id = self._graph.resolve(agent_id)
+            dot = self._graph.get_dot(dot_id)
+            if dot is not None and dot.name != new_name:
+                self._graph.rename_dot(dot_id, new_name, turn=self._gm_turn())
+
     def _gm_turn(self, turn: int | None = None) -> int:
         """The session turn a GM edit happens at: the host's turn when given (a
         character created mid-game has an empty notebook), never before the notebook."""

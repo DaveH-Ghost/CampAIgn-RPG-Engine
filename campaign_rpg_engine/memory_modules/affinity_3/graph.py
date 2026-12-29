@@ -80,12 +80,14 @@ class Dot:
 
 @dataclass(frozen=True)
 class DotUpdate:
-    """A later change to a dot: a new note and/or more aliases."""
+    """A later change to a dot: a new note, more aliases, and/or a new name
+    (the old name becomes an alias, so mentions of it still match)."""
 
     dot_id: str
     turn: int
     note: str | None = None
     add_aliases: tuple[str, ...] = ()
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -213,14 +215,16 @@ class Graph:
         result = {dot.id: dot for dot in self._dots}
         for update in self._dot_updates:
             dot = result[update.dot_id]
+            name = update.name or dot.name
             aliases = list(dot.aliases)
-            for alias in update.add_aliases:
-                if alias and alias not in aliases and alias != dot.name:
+            for alias in (*update.add_aliases, dot.name):
+                if alias and alias not in aliases and alias != name:
                     aliases.append(alias)
+            aliases = [a for a in aliases if a != name]
             result[dot.id] = Dot(
                 id=dot.id,
                 kind=dot.kind,
-                name=dot.name,
+                name=name,
                 aliases=tuple(aliases),
                 note=dot.note if update.note is None else update.note,
                 created_turn=dot.created_turn,
@@ -394,6 +398,19 @@ class Graph:
             note=None if note is None else note.strip(),
             add_aliases=tuple(a.strip() for a in add_aliases if a and a.strip()),
         )
+        self._dot_updates.append(update)
+        self._dots_view = None
+        return update
+
+    def rename_dot(self, dot_id: str, name: str, *, turn: int) -> DotUpdate:
+        """Give a dot a new name (e.g. the GM renamed a character); the old name
+        stays as an alias."""
+        if not self.has_dot(dot_id):
+            raise ValueError(f"Unknown dot {dot_id!r}.")
+        cleaned = (name or "").strip()
+        if not cleaned:
+            raise ValueError("A dot needs a name.")
+        update = DotUpdate(dot_id=dot_id, turn=int(turn), name=cleaned)
         self._dot_updates.append(update)
         self._dots_view = None
         return update
@@ -632,6 +649,8 @@ def _update_to_dict(update: DotUpdate) -> dict[str, Any]:
         data["note"] = update.note
     if update.add_aliases:
         data["add_aliases"] = list(update.add_aliases)
+    if update.name:
+        data["name"] = update.name
     return data
 
 
@@ -642,6 +661,7 @@ def _update_from_dict(data: dict[str, Any]) -> DotUpdate:
         turn=int(data["turn"]),
         note=None if note is None else str(note),
         add_aliases=tuple(str(a) for a in data.get("add_aliases") or ()),
+        name=str(data["name"]) if data.get("name") else None,
     )
 
 

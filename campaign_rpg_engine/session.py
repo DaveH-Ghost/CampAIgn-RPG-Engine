@@ -946,6 +946,12 @@ class Session:
         if old_name_lower in self._agents_by_name:
             del self._agents_by_name[old_name_lower]
         self._agents_by_name[agent.name.lower()] = agent
+        # Memory modules that keep names (Affinity 3) switch to the new one.
+        for area in self.areas.values():
+            for other in area.agents:
+                renamed = getattr(other.memory.module, "note_agent_renamed", None)
+                if renamed is not None:
+                    renamed(agent.id, agent.name)
 
     def _resolve_agent_or_active(self, name_or_id: str | None) -> Agent:
         if name_or_id is None:

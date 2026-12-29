@@ -121,3 +121,46 @@ def test_starting_memory_mid_game_is_dated_now():
     assert memory.turns == (50,) and memory.created_turn == 50
     # Still on the desk at turn 50 (not faded as if from turn 0).
     assert "grew up by the sea" in module.render_desk()
+
+
+def test_renamed_character_gets_the_new_name_in_memories():
+    from campaign_rpg_engine import Session, load_profile
+
+    session = Session.from_profile(load_profile("default_compound"))
+    sage = session.create_agent(
+        name="Sage", position=(0, 0), personality=".", memory_module="affinity_3"
+    ).agent
+    kai = session.create_agent(name="Kai", position=(1, 1), personality=".").agent
+    module = sage.memory.module
+    module.gm_add_memory(
+        "Kai fixed your roof.", "did", importance=6, about=[kai.id], names={kai.id: "Kai"}
+    )
+    module._directory[kai.id] = "Kai"
+
+    result = session.edit_agent(kai.id, name="Kaito")
+    assert result.ok, result.message
+    dot = module.graph.get_dot(kai.id)
+    assert dot.name == "Kaito" and "Kai" in dot.aliases
+    assert module._directory[kai.id] == "Kaito"
+    view = module.memory_overview()
+    assert view["memories"][0]["about"] == ["Kaito"]
+    assert view["people"][0]["name"] == "Kaito"
+
+    again = create_module_from_state("affinity_3", module.export_state())
+    assert again.graph.get_dot(kai.id).name == "Kaito"
+
+
+def test_rename_through_the_cli_path_too():
+    from campaign_rpg_engine import Session, load_profile
+    from campaign_rpg_engine.edit.area_edit import edit_agent_for_session
+
+    session = Session.from_profile(load_profile("default_compound"))
+    sage = session.create_agent(
+        name="Sage", position=(0, 0), personality=".", memory_module="affinity_3"
+    ).agent
+    kai = session.create_agent(name="Kai", position=(1, 1), personality=".").agent
+    sage.memory.module.gm_set_person_note(kai.id, "A roofer.", name="Kai")
+    result = edit_agent_for_session(session, f'{kai.id} name "Kaito"')
+    assert result.ok, result.message
+    session._rename_agent_in_index(result.old_name_lower, result.agent)
+    assert sage.memory.module.graph.get_dot(kai.id).name == "Kaito"
