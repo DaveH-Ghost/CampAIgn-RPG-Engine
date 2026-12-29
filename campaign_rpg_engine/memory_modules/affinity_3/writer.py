@@ -292,6 +292,7 @@ How to write memories:
 - One sentence each, in second person ("you"), past tense, from your point of view: "Kai gave you the key to the cellar."
 - Write in the language of the notes' narration. Words in another language only as short exact quotes, when the moment matters.
 - File only what the notes show. Never invent events. Every memory lists the turn numbers it came from.
+- A plan, promise or guess (said or thought, yours or anyone's) is not something that happened: "You planned to push the crate east", never "You pushed the crate east", unless the notes show it done.
 - kind is one of:
   did: you did it.
   saw: you saw or heard it happen.

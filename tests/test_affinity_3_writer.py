@@ -883,6 +883,7 @@ def test_strict_filing_keeps_only_the_most_important_few():
     assert any("over the limit" in d for d in report.dropped)
     prompt = build_writer_prompt(module.graph, _batch(module), agent_name="Mira")
     assert "Talk is not a moment by itself" in prompt
+    assert "A plan, promise or guess" in prompt
 
 
 def test_people_notes_give_one_line_per_person():
