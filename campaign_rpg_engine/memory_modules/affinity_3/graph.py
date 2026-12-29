@@ -10,6 +10,7 @@ The only mutable part is the usage record per memory (``last_used_turn``,
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -21,6 +22,35 @@ IMPORTANCE_MIN = 1
 IMPORTANCE_MAX = 10
 CHANGE_MIN = -2
 CHANGE_MAX = 2
+
+LEDGER_FRESH_TURNS = 100
+"""A relationship reason counts fully for this many session turns."""
+LEDGER_HALF_LIFE = 300
+"""After that, a small reason's weight halves every this many session turns..."""
+LEDGER_MIN_WEIGHT = 0.1
+"""...and stops counting once it falls under this."""
+BIG_REASON_IMPORTANCE = 7
+"""A reason this important (or with a change of 2) never fades."""
+
+
+def is_big_reason(memory: GraphMemory) -> bool:
+    return abs(memory.change or 0) >= CHANGE_MAX or memory.importance >= BIG_REASON_IMPORTANCE
+
+
+def reason_weight(memory: GraphMemory, now: int | None) -> float:
+    """How much a ``feels`` reason still counts (1.0 = fully, 0 = faded away).
+
+    Big reasons (change 2 or importance 7+) and recent ones count fully; small
+    old ones fade. Old feelings fade unless renewed: a renewal is simply a newer
+    reason. ``now=None`` means no fading.
+    """
+    if now is None or is_big_reason(memory):
+        return 1.0
+    age = int(now) - memory.created_turn
+    if age <= LEDGER_FRESH_TURNS:
+        return 1.0
+    weight = 0.5 ** ((age - LEDGER_FRESH_TURNS) / LEDGER_HALF_LIFE)
+    return weight if weight >= LEDGER_MIN_WEIGHT else 0.0
 
 
 def clamp_importance(value: int) -> int:
@@ -106,6 +136,14 @@ class Relationship:
     score: int
     stance: str
     reasons: tuple[GraphMemory, ...]
+    weights: tuple[float, ...] = ()
+    """How much each reason still counts (same order as ``reasons``)."""
+
+    def weight_of(self, memory: GraphMemory) -> float:
+        for reason, weight in zip(self.reasons, self.weights, strict=False):
+            if reason.id == memory.id:
+                return weight
+        return 1.0
 
 
 @dataclass
@@ -236,11 +274,13 @@ class Graph:
     # Relationship ledger
     # ------------------------------------------------------------------
 
-    def relationship(self, dot_id: str) -> Relationship | None:
+    def relationship(self, dot_id: str, now: int | None = None) -> Relationship | None:
         """Ledger for a character dot, or None when there's nothing between you.
 
-        Score = sum of the ``feels`` changes about that person, clamped to
-        -10..+10. (Fading of small, old reasons comes with Step 4.)
+        Score = sum of the ``feels`` changes about that person, each times its
+        :func:`reason_weight` at session turn *now* (small, old reasons fade;
+        big and recent ones count fully), rounded and clamped to -10..+10.
+        Without *now* nothing fades.
         """
         reasons = tuple(
             memory
@@ -250,8 +290,13 @@ class Graph:
         stance = self.stance_for(dot_id)
         if not reasons and not stance:
             return None
-        score = clamp_affinity(sum(int(memory.change or 0) for memory in reasons))
-        return Relationship(dot_id=dot_id, score=score, stance=stance, reasons=reasons)
+        weights = tuple(reason_weight(memory, now) for memory in reasons)
+        total = sum(int(m.change or 0) * w for m, w in zip(reasons, weights, strict=True))
+        # Round halves away from zero (+2.5 -> 3, -2.5 -> -3), the same both ways.
+        score = clamp_affinity(int(math.copysign(math.floor(abs(total) + 0.5), total)))
+        return Relationship(
+            dot_id=dot_id, score=score, stance=stance, reasons=reasons, weights=weights
+        )
 
     def relationship_ids(self) -> list[str]:
         """Character dots that have a ledger entry (a reason or a stance)."""

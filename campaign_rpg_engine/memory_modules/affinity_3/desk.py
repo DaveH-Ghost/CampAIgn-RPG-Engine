@@ -102,8 +102,12 @@ def relationship_line(rel: Relationship, name: str) -> str:
     stance = rel.stance.strip().rstrip(" .;:,")
     if stance:
         tag = f"{tag}, {stance}"
+    # The reasons that still count most; faded-away ones aren't shown.
+    counting = [m for m in rel.reasons if rel.weight_of(m) > 0]
     biggest = sorted(
-        rel.reasons, key=lambda m: (abs(m.change or 0), m.created_turn, m.id), reverse=True
+        counting,
+        key=lambda m: (abs(m.change or 0) * rel.weight_of(m), m.created_turn, m.id),
+        reverse=True,
     )[:MAX_REASONS]
     biggest.sort(key=lambda m: (m.created_turn, m.id))
     reasons = [f"{m.text.rstrip(' .')} ({int(m.change or 0):+d})" for m in biggest]
@@ -235,7 +239,7 @@ def pick_desk(
     for dot_id in sorted(present_ids, key=lambda d: (dots[d].name.lower(), d)):
         if dots[dot_id].kind != "character":
             continue
-        rel = graph.relationship(dot_id)
+        rel = graph.relationship(dot_id, now)
         if rel is None:
             continue
         cost = line_cost(relationship_line(rel, dots[dot_id].name))
@@ -268,7 +272,7 @@ def pick_desk(
     )
 
 
-def _line_text(graph: Graph, dots: dict[str, Dot], line: DeskLine) -> str | None:
+def _line_text(graph: Graph, dots: dict[str, Dot], line: DeskLine, now: int) -> str | None:
     if line.kind == "memory":
         memory = graph.get_memory(line.ref)
         return memory_line(memory) if memory is not None else None
@@ -278,7 +282,7 @@ def _line_text(graph: Graph, dots: dict[str, Dot], line: DeskLine) -> str | None
     if line.kind == "event_note":
         return event_note_line(dot) if dot.note else None
     if line.kind == "relationship":
-        rel = graph.relationship(line.ref)
+        rel = graph.relationship(line.ref, now)
         return relationship_line(rel, dot.name) if rel is not None else None
     return None
 
@@ -290,7 +294,11 @@ def render_pick_sections(graph: Graph, pick: DeskPick | None) -> list[list[str]]
     dots = graph.dots()
     sections: list[list[str]] = []
     for heading, lines in ((KEY_HEADING, pick.key_lines), (HERE_HEADING, pick.here_lines)):
-        texts = [text for line in lines if (text := _line_text(graph, dots, line))]
+        # Scores are worked out as of the pick, so the text stays the same
+        # (prompt cache) until the desk is picked again.
+        texts = [
+            text for line in lines if (text := _line_text(graph, dots, line, pick.picked_turn))
+        ]
         if texts:
             sections.append([heading, *texts])
     return sections

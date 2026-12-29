@@ -7,6 +7,11 @@ import json
 
 import pytest
 from campaign_rpg_engine.memory_modules.affinity_3 import Affinity3Module, Graph
+from campaign_rpg_engine.memory_modules.affinity_3.graph import (
+    LEDGER_FRESH_TURNS,
+    LEDGER_HALF_LIFE,
+    reason_weight,
+)
 from campaign_rpg_engine.memory_modules.registry import create_module_from_state
 
 
@@ -201,3 +206,65 @@ def test_merges_join_two_dots_without_editing_them():
     with pytest.raises(ValueError, match="Characters"):
         graph.add_dot("character", "Lina", dot_id="agent_lina")
         graph.merge_dots("agent_lina", "agent_kai", turn=12)
+
+
+# -- Step 4: ledger fading ------------------------------------------------------
+
+
+def _reason(graph: Graph, text: str, turn: int, change: int, importance: int = 4):
+    return graph.add_memory(
+        text,
+        "feels",
+        about=["agent_kai"],
+        turns=[turn],
+        importance=importance,
+        created_turn=turn,
+        change=change,
+    )
+
+
+def test_reason_weights_small_old_reasons_fade():
+    graph = _graph()
+    small = _reason(graph, "Kai shared his bread.", 10, 1)
+    big_change = _reason(graph, "Kai saved your life.", 10, 2)
+    big_importance = _reason(graph, "Kai lied about the war.", 10, -1, importance=8)
+    assert reason_weight(small, None) == 1.0
+    assert reason_weight(small, 10 + LEDGER_FRESH_TURNS) == 1.0  # still recent
+    half = reason_weight(small, 10 + LEDGER_FRESH_TURNS + LEDGER_HALF_LIFE)
+    assert abs(half - 0.5) < 1e-9
+    assert reason_weight(small, 10_000) == 0.0  # faded away
+    for big in (big_change, big_importance):
+        assert reason_weight(big, 10_000) == 1.0  # big reasons never fade
+
+
+def test_old_feelings_fade_unless_renewed():
+    graph = _graph()
+    for turn in (1, 2, 3, 4):
+        _reason(graph, f"Kai teased you ({turn}).", turn, -1)
+    rel = graph.relationship("agent_kai", now=5)
+    assert rel is not None and rel.score == -4
+    # Long after, the small grudges have faded...
+    later = 5 + LEDGER_FRESH_TURNS + 2 * LEDGER_HALF_LIFE
+    rel = graph.relationship("agent_kai", now=later)
+    assert rel is not None and rel.score == -1  # 4 x 0.25
+    # ...unless renewed: a fresh reason counts fully.
+    _reason(graph, "Kai teased you again.", later, -1)
+    rel = graph.relationship("agent_kai", now=later)
+    assert rel is not None and rel.score == -2
+    # Without a "now", nothing fades (old behaviour).
+    rel = graph.relationship("agent_kai")
+    assert rel is not None and rel.score == -5
+
+
+def test_ledger_rounding_is_the_same_both_ways():
+    graph = _graph()
+    at = 1 + LEDGER_FRESH_TURNS + LEDGER_HALF_LIFE  # weight 0.5
+    for turn in range(1, 6):
+        _reason(graph, f"Kai was kind ({turn}).", 1, 1)
+    rel = graph.relationship("agent_kai", now=at)
+    assert rel is not None and rel.score == 3  # 2.5 -> 3
+    graph2 = _graph()
+    for turn in range(1, 6):
+        _reason(graph2, f"Kai was rude ({turn}).", 1, -1)
+    rel = graph2.relationship("agent_kai", now=at)
+    assert rel is not None and rel.score == -3  # -2.5 -> -3

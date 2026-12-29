@@ -611,3 +611,30 @@ def test_almost_right_replies_never_break_filing():
     rel = graph.relationship("agent_kai")
     assert rel is not None and rel.score == 1
     assert report.dropped  # the bad items were reported, nothing raised
+
+
+def test_impressions_are_capped_per_person_and_stances_replace():
+    from campaign_rpg_engine.memory_modules.affinity_3.writer import MAX_IMPRESSIONS_PER_PERSON
+
+    module = _module(FakeWriter())
+    for turn in range(1, 6):
+        _see(module, turn, f"Kai reads the market sign aloud ({turn}).")
+    graph = module.graph
+    texts = [f"Kai can read market signs ({t})." for t in range(1, MAX_IMPRESSIONS_PER_PERSON + 2)]
+    for i, text in enumerate(texts, start=1):
+        data = parse_writer_reply(
+            _reply(
+                memories=[{"text": text, "kind": "knows", "about": ["agent_kai"], "turns": [i]}],
+                relationships=[{"id": "agent_kai", "stance": f"stance {i}"}],
+            )
+        )
+        apply_writer_reply(graph, data, _batch(module))
+    current = [m.text for m in graph.active_memories() if m.kind == "knows"]
+    assert len(current) == MAX_IMPRESSIONS_PER_PERSON
+    assert texts[0] not in current  # the oldest was replaced, not deleted
+    assert texts[0] in [m.text for m in graph.memories]
+    rel = graph.relationship("agent_kai")
+    assert rel is not None and rel.stance == f"stance {len(texts)}"
+    # The prompt shows the current impressions with their ids so the writer can replace one.
+    prompt = build_writer_prompt(graph, _batch(module), agent_name="Mira")
+    assert prompt.count("current impression (id") == MAX_IMPRESSIONS_PER_PERSON

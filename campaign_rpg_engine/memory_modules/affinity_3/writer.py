@@ -32,7 +32,9 @@ MemoryWriter = Callable[..., str]
 """``writer(prompt, *, turn_number) -> raw reply text``."""
 
 DEFAULT_IMPORTANCE = 4
-MAX_IMPRESSIONS_SHOWN = 2
+MAX_IMPRESSIONS_PER_PERSON = 3
+"""Current impressions kept per person; a new one past this replaces the oldest."""
+MAX_IMPRESSIONS_SHOWN = MAX_IMPRESSIONS_PER_PERSON
 MAX_RECENT_MEMORIES_SHOWN = 15
 """Newest filed memories shown to the writer so it doesn't save them again."""
 
@@ -185,7 +187,7 @@ def build_writer_prompt(
     people_lines: list[str] = []
     for agent_id in people_ids:
         line = f"- {batch.directory[agent_id]} (id {agent_id})"
-        rel = graph.relationship(agent_id)
+        rel = graph.relationship(agent_id, batch.last_turn)
         if rel is not None:
             line += f": you feel {rel.score:+d} toward them"
             if rel.stance:
@@ -449,6 +451,23 @@ def _matches_turns(
     return bool(words & _content_words(cited))
 
 
+def _oldest_impression_over_cap(graph: Graph, about: list[str], replaced: set[str]) -> str | None:
+    """Impressions are replaced, not stacked: once a person already has
+    ``MAX_IMPRESSIONS_PER_PERSON`` current ones, a new one replaces the oldest."""
+    for dot_id in about:
+        dot = graph.get_dot(dot_id)
+        if dot is None or dot.kind != "character":
+            continue
+        current = [
+            m
+            for m in graph.active_memories()
+            if m.kind == "knows" and dot_id in m.about and m.id not in replaced
+        ]
+        if len(current) >= MAX_IMPRESSIONS_PER_PERSON:
+            return min(current, key=lambda m: (m.created_turn, m.id)).id
+    return None
+
+
 def _int_list(value: Any) -> list[int]:
     if value is None:
         return []
@@ -635,6 +654,8 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             old = graph.get_memory(replaces)
             if old is None or old.kind != "knows" or kind != "knows" or replaces in replaced:
                 replaces = None
+        if kind == "knows" and replaces is None:
+            replaces = _oldest_impression_over_cap(graph, about, replaced)
         change = None
         if kind == "feels" and item.get("change") is not None:
             change = clamp_change(_importance(item.get("change"), 0))

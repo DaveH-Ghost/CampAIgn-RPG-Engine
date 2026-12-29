@@ -408,3 +408,44 @@ def test_inactive_character_costs_nothing():
         assert session.run_compound_turn(_wave(), agent_id=bran.id).ok
         session.emit_area_event("Rain falls.")
     assert module.export_state() == before
+
+
+def test_relationship_line_shows_the_faded_score_and_hides_faded_reasons():
+    from campaign_rpg_engine.memory_modules.affinity_3.graph import (
+        LEDGER_FRESH_TURNS,
+        LEDGER_HALF_LIFE,
+    )
+
+    module = _kai_module()
+    graph = module.graph
+    for turn in (1, 2, 3):
+        graph.add_memory(
+            f"Kai mocked your accent ({turn}).",
+            "feels",
+            about=["agent_kai"],
+            turns=[turn],
+            importance=3,
+            created_turn=turn,
+            change=-1,
+        )
+    graph.add_memory(
+        "Kai pulled you out of the river.",
+        "feels",
+        about=["agent_kai"],
+        turns=[4],
+        importance=9,
+        created_turn=4,
+        change=2,
+    )
+    _at_turn(module, 5)
+    line = next(
+        x for x in _section(module.render_desk(present=["agent_kai"]), HERE_HEADING) if "Kai" in x
+    )
+    assert "(-1)" in line and "mocked" in line  # -3 + 2 = -1, grudges shown
+    _at_turn(module, 5 + LEDGER_FRESH_TURNS + 10 * LEDGER_HALF_LIFE)
+    graph.add_dot("place", "The river", dot_id="place_river")  # graph change -> re-pick
+    line = next(
+        x for x in _section(module.render_desk(present=["agent_kai"]), HERE_HEADING) if "Kai" in x
+    )
+    assert "river" in line and "mocked" not in line  # the old grudges faded away
+    assert "(+2)" in line
