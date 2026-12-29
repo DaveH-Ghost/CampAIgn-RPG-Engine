@@ -36,6 +36,7 @@ from campaign_rpg_engine.memory_modules.affinity_3.desk import (
     NAMED_TURNS,
     RECENT_HEADING,
     DeskPick,
+    desk_score,
     named_dot_ids,
     pick_desk,
     render_pick_sections,
@@ -732,6 +733,207 @@ class Affinity3Module:
         head_cost = estimate_prompt_tokens("\n".join(lines)) + 1
         room = min(self.recent_budget, self.desk_budget - head_cost)
         return join_lines(lines + fit_lines_from_end(recent, max(0, room)))
+
+    # ------------------------------------------------------------------
+    # GM view and edits (Studio's memory window)
+    # ------------------------------------------------------------------
+
+    def memory_overview(self, *, notebook_tail: int = 40) -> dict[str, Any]:
+        """Everything the GM's memory window shows. Reads only: never re-picks the
+        desk, marks usage or calls a model."""
+        with self._state_lock:
+            graph = self._graph
+            dots = graph.dots()
+            now = self._notebook.last_session_turn
+            removed = graph.removed_ids()
+            replaced = graph.replaced_ids()
+            covered = graph.covered_ids()
+            pick = self._pick
+            on_desk = set()
+            if pick is not None:
+                on_desk = {
+                    line.ref
+                    for line in (*pick.key_lines, *pick.here_lines)
+                    if line.kind == "memory"
+                }
+
+            def name_of(dot_id: str | None) -> str:
+                if not dot_id:
+                    return ""
+                dot = dots.get(graph.resolve(dot_id))
+                return dot.name if dot is not None else dot_id
+
+            memories = []
+            for memory in graph.memories:
+                if memory.id in removed:
+                    status = "removed"
+                elif memory.id in replaced:
+                    status = "replaced"
+                elif memory.id in covered:
+                    status = "covered"
+                else:
+                    status = "active"
+                memories.append(
+                    {
+                        "id": memory.id,
+                        "kind": memory.kind,
+                        "text": memory.text,
+                        "importance": memory.importance,
+                        "turns": list(memory.turns),
+                        "about": [name_of(d) for d in memory.about],
+                        "told_by": name_of(memory.told_by),
+                        "change": memory.change,
+                        "status": status,
+                        "score": round(
+                            desk_score(memory, now, graph.usage(memory.id).times_used), 2
+                        ),
+                        "on_desk": memory.id in on_desk,
+                        "searchable": self._index.has(memory.id),
+                    }
+                )
+            people = []
+            for dot in sorted(dots.values(), key=lambda d: d.name.lower()):
+                if dot.kind != "character":
+                    continue
+                rel = graph.relationship(dot.id, now)
+                people.append(
+                    {
+                        "id": dot.id,
+                        "name": dot.name,
+                        "note": dot.note,
+                        "score": rel.score if rel is not None else None,
+                        "stance": rel.stance if rel is not None else "",
+                    }
+                )
+            sections = render_pick_sections(graph, pick)
+            recent = self._recent_lines(self._recent_start)
+            desk_lines: list[str] = []
+            for section in sections:
+                desk_lines.extend(section)
+                desk_lines.append("")
+            if recent:
+                if desk_lines:
+                    desk_lines.append(RECENT_HEADING)
+                desk_lines.extend(fit_lines_from_end(recent, self.recent_budget))
+            desk_text = join_lines(desk_lines)
+            entries = self._notebook.entries
+            report = self.last_writer_report
+            return {
+                "module": self.module_id,
+                "settings": {
+                    "desk_budget": self.desk_budget,
+                    "writer_interval": self.writer_interval,
+                    "writer_trigger_tokens": self.writer_trigger_tokens,
+                },
+                "session_turn": now,
+                "notebook": {
+                    "entries": len(entries),
+                    "filed_upto": self._filed_upto,
+                    "unfiled_tokens": self.unfiled_tokens(),
+                    "writer_failed": self._writer_failed,
+                    "tail": [
+                        {
+                            "index": e.index,
+                            "turn": e.session_turn,
+                            "source": e.source,
+                            "text": e.text,
+                            "filed": e.index < self._filed_upto,
+                        }
+                        for e in entries[-max(0, notebook_tail) :]
+                    ],
+                },
+                "memories": memories,
+                "people": people,
+                "desk": {
+                    "text": desk_text,
+                    "tokens": estimate_prompt_tokens(desk_text) if desk_text else 0,
+                    "picked_turn": pick.picked_turn if pick is not None else None,
+                },
+                "search": {"model": self._index.model, "vectors": len(self._index)},
+                "last_writer": None
+                if report is None
+                else {
+                    "memories_added": report.memories_added,
+                    "summaries": report.summaries,
+                    "people_notes": report.people_notes,
+                    "dropped": list(report.dropped),
+                },
+            }
+
+    def _gm_turn(self) -> int:
+        return self._notebook.last_session_turn
+
+    def _ensure_person_dot(self, agent_id: str, names: dict[str, str]) -> str:
+        """A character dot for *agent_id* (made from the directory or *names*)."""
+        resolved = self._graph.resolve(agent_id)
+        if self._graph.has_dot(resolved):
+            return resolved
+        name = names.get(agent_id) or self._directory.get(agent_id)
+        if not name:
+            raise ValueError(f"Unknown person {agent_id!r}.")
+        if agent_id == self._owner_id:
+            raise ValueError("A memory can't be about its own owner.")
+        self._graph.add_dot("character", name, dot_id=agent_id, turn=self._gm_turn())
+        return agent_id
+
+    def gm_add_memory(
+        self,
+        text: str,
+        kind: str,
+        *,
+        importance: int,
+        about: Iterable[str] = (),
+        names: dict[str, str] | None = None,
+        told_by: str | None = None,
+        change: int | None = None,
+    ) -> str:
+        """GM: file a memory by hand (also used for starting memories).
+
+        *about* and *told_by* are agent (or dot) ids; *names* gives names for
+        people this character hasn't met yet. Returns the new memory id.
+        """
+        names = dict(names or {})
+        with self._state_lock:
+            about_ids = [self._ensure_person_dot(a, names) for a in about if a]
+            teller = self._ensure_person_dot(told_by, names) if told_by else None
+            turn = self._gm_turn()
+            memory = self._graph.add_memory(
+                text,
+                kind,
+                about=about_ids,
+                turns=[turn],
+                importance=importance,
+                created_turn=turn,
+                told_by=teller,
+                change=change,
+            )
+            return memory.id
+
+    def gm_edit_memory(
+        self,
+        memory_id: str,
+        *,
+        text: str | None = None,
+        importance: int | None = None,
+        change: int | None = None,
+    ) -> str:
+        """GM: correct a memory (a corrected copy replaces it). Returns the new id."""
+        with self._state_lock:
+            memory = self._graph.edit_memory(
+                memory_id, turn=self._gm_turn(), text=text, importance=importance, change=change
+            )
+            return memory.id
+
+    def gm_remove_memory(self, memory_id: str) -> None:
+        """GM: take a memory out (kept in the save, hidden everywhere)."""
+        with self._state_lock:
+            self._graph.remove_memory(memory_id, turn=self._gm_turn())
+
+    def gm_set_person_note(self, agent_id: str, note: str, *, name: str = "") -> None:
+        """GM: set what this character knows about someone (their person note)."""
+        with self._state_lock:
+            dot_id = self._ensure_person_dot(agent_id, {agent_id: name} if name else {})
+            self._graph.update_dot(dot_id, turn=self._gm_turn(), note=note.strip())
 
     # ------------------------------------------------------------------
     # Save / load / undo

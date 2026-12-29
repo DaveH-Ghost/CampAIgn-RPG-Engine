@@ -127,6 +127,14 @@ class Merge:
     turn: int
 
 
+@dataclass(frozen=True)
+class Removal:
+    """The GM took a memory out (it stays in the save, hidden everywhere)."""
+
+    memory_id: str
+    turn: int
+
+
 @dataclass
 class Usage:
     last_used_turn: int = 0
@@ -160,6 +168,7 @@ class Graph:
     _memories: list[GraphMemory] = field(default_factory=list)
     _stances: list[Stance] = field(default_factory=list)
     _merges: list[Merge] = field(default_factory=list)
+    _removals: list[Removal] = field(default_factory=list)
     _usage: dict[str, Usage] = field(default_factory=dict)
     _next_id: int = 1
     # Lookup helpers (rebuilt on load; not saved).
@@ -185,6 +194,7 @@ class Graph:
             + len(self._memories)
             + len(self._stances)
             + len(self._merges)
+            + len(self._removals)
         )
 
     def resolve(self, dot_id: str) -> str:
@@ -251,16 +261,23 @@ class Graph:
         index = self._memory_index.get(memory_id)
         return None if index is None else self._memories[index]
 
+    def removed_ids(self) -> set[str]:
+        """Memories the GM took out."""
+        return {r.memory_id for r in self._removals}
+
     def replaced_ids(self) -> set[str]:
-        return {memory.replaces for memory in self._memories if memory.replaces}
+        removed = self.removed_ids()
+        return {m.replaces for m in self._memories if m.replaces and m.id not in removed}
 
     def covered_ids(self) -> set[str]:
-        """Memories summed up by a newer one (kept, but off the desk)."""
-        return {mid for memory in self._memories for mid in memory.covers}
+        """Memories summed up by a newer one (kept, but off the desk). If the GM
+        removes the summary, the memories it covered come back."""
+        removed = self.removed_ids()
+        return {mid for m in self._memories if m.id not in removed for mid in m.covers}
 
     def active_memories(self) -> list[GraphMemory]:
-        """Memories not replaced or covered by a newer one (links follow merges)."""
-        replaced = self.replaced_ids() | self.covered_ids()
+        """Memories not replaced, covered or removed (links follow merges)."""
+        replaced = self.replaced_ids() | self.covered_ids() | self.removed_ids()
         active = [memory for memory in self._memories if memory.id not in replaced]
         if not self._merges:
             return active
@@ -452,6 +469,53 @@ class Graph:
         self._memories.append(memory)
         return memory
 
+    def remove_memory(self, memory_id: str, *, turn: int) -> Removal:
+        """GM: take a memory out. It stays in the save, hidden everywhere."""
+        if self.get_memory(memory_id) is None:
+            raise ValueError(f"Unknown memory {memory_id!r}.")
+        if memory_id in self.removed_ids():
+            raise ValueError(f"Memory {memory_id!r} is already removed.")
+        removal = Removal(memory_id=memory_id, turn=int(turn))
+        self._removals.append(removal)
+        return removal
+
+    def edit_memory(
+        self,
+        memory_id: str,
+        *,
+        turn: int,
+        text: str | None = None,
+        importance: int | None = None,
+        change: int | None = None,
+    ) -> GraphMemory:
+        """GM: correct a memory. The old one is removed and a corrected copy added
+        (same kind, links and turns), so the history stays append-only."""
+        old = self.get_memory(memory_id)
+        if old is None:
+            raise ValueError(f"Unknown memory {memory_id!r}.")
+        if memory_id in self.removed_ids():
+            raise ValueError(f"Memory {memory_id!r} was removed.")
+        new_text = old.text if text is None else text
+        if not new_text.strip():
+            raise ValueError("A memory needs text.")
+        self.remove_memory(memory_id, turn=turn)
+        try:
+            return self.add_memory(
+                new_text,
+                old.kind,
+                about=old.about,
+                turns=old.turns,
+                importance=old.importance if importance is None else importance,
+                created_turn=old.created_turn,
+                told_by=old.told_by,
+                change=old.change if change is None else change,
+                replaces=old.replaces,
+                covers=old.covers,
+            )
+        except ValueError:
+            self._removals.pop()
+            raise
+
     def set_stance(self, dot_id: str, text: str, *, turn: int) -> Stance:
         """Set the stance toward a person (replaces the old one; the old one is kept)."""
         if not self.has_dot(dot_id):
@@ -499,6 +563,7 @@ class Graph:
             "merges": [
                 {"from": m.from_id, "into": m.into_id, "turn": m.turn} for m in self._merges
             ],
+            "removed": [{"memory": r.memory_id, "turn": r.turn} for r in self._removals],
             "usage": {
                 memory_id: {"last_used_turn": u.last_used_turn, "times_used": u.times_used}
                 for memory_id, u in sorted(self._usage.items())
@@ -515,6 +580,10 @@ class Graph:
         graph._merges = [
             Merge(from_id=str(m["from"]), into_id=str(m["into"]), turn=int(m.get("turn") or 0))
             for m in data.get("merges") or []
+        ]
+        graph._removals = [
+            Removal(memory_id=str(r["memory"]), turn=int(r.get("turn") or 0))
+            for r in data.get("removed") or []
         ]
         graph._stances = [
             Stance(about=str(s["about"]), text=str(s.get("text") or ""), turn=int(s["turn"]))
