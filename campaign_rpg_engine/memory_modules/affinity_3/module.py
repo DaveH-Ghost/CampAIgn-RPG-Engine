@@ -37,7 +37,7 @@ from campaign_rpg_engine.memory_modules.affinity_3.desk import (
     NAMED_TURNS,
     RECENT_HEADING,
     DeskPick,
-    desk_score,
+    memory_score,
     named_dot_ids,
     pick_desk,
     render_pick_sections,
@@ -49,6 +49,14 @@ from campaign_rpg_engine.memory_modules.affinity_3.line_reader import (
     LineReaderFn,
     LineReading,
     offered_tags,
+)
+from campaign_rpg_engine.memory_modules.affinity_3.lookup import (
+    LOOKUP_SEARCH_LIMIT,
+    LOOKUP_SEARCH_MIN,
+    LOOKUP_SEARCH_WITHIN,
+    LOOKUP_SHARE,
+    active_readings,
+    build_lookup_lines,
 )
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
 from campaign_rpg_engine.memory_modules.affinity_3.vectors import Embedder, MemoryIndex, pack
@@ -210,6 +218,13 @@ class Affinity3Module:
     _directory: dict[str, str] = field(default_factory=dict, repr=False)
     _readings: dict[int, LineReading] = field(default_factory=dict, repr=False)
     """Notebook index -> what the line reader found (only lines that ask to recall; saved)."""
+    _lookup_hits: dict[int, tuple[str, ...]] = field(default_factory=dict, repr=False)
+    """Notebook index of an asked line -> memory ids found by searching with it (saved,
+    so a loaded game shows the same lookup stack)."""
+    _lookup_shown: tuple[str, ...] = field(default=(), repr=False)
+    _lookup_turn: int = field(default=0, repr=False)
+    """Memories the last rendered lookup stack showed, and its session turn: they get
+    the recall boost when the character takes its turn with that desk (saved)."""
     _pending_reads: list[Future] = field(default_factory=list, repr=False, compare=False)
     _deferred_reads: list[tuple[int, WitnessedEvent, tuple[str, ...]]] = field(
         default_factory=list, repr=False, compare=False
@@ -241,6 +256,7 @@ class Affinity3Module:
         with self._state_lock:
             # The desk this turn was played with counts as used now.
             self._mark_pick_used()
+            self._mark_lookups_used()
             session_turn = ctx.session_turn
             if session_turn is None:
                 session_turn = self._notebook.last_session_turn
@@ -599,6 +615,74 @@ class Affinity3Module:
             )
         return tuple(memory_id for memory_id, _sim in hits)
 
+    def _search_lookups(self) -> None:
+        """Search memories with each asked line still on the desk, once per line
+        (one embedding call for all of them). Never raises; a failed search
+        is tried again at the next render (search pauses after a failure)."""
+        with self._state_lock:
+            todo = [
+                i
+                for i in active_readings(self._notebook.entries, self._readings)
+                if i not in self._lookup_hits
+            ]
+            if not todo:
+                return
+            if len(self._index) == 0:
+                for i in todo:
+                    self._lookup_hits[i] = ()
+                return
+            model = self._index.model
+            generation = self._generation
+            texts = [self._notebook.entries[i].text.strip() or "-" for i in todo]
+        result = self._embed(texts)
+        if result is None:
+            return
+        with self._state_lock:
+            if self._generation != generation:
+                return
+            if result[0] != model:
+                for i in todo:
+                    self._lookup_hits[i] = ()
+                return
+            active_ids = [m.id for m in self._graph.active_memories()]
+            for i, vec in zip(todo, result[1]):
+                hits = self._index.search(
+                    [pack(vec)],
+                    active_ids,
+                    limit=LOOKUP_SEARCH_LIMIT,
+                    min_similarity=LOOKUP_SEARCH_MIN,
+                    within_best=LOOKUP_SEARCH_WITHIN,
+                )
+                self._lookup_hits[i] = tuple(memory_id for memory_id, _sim in hits)
+
+    @property
+    def lookup_budget(self) -> int:
+        return int(self.desk_budget * LOOKUP_SHARE)
+
+    def _lookup_lines(self, pick: DeskPick | None) -> tuple[list[str], tuple[str, ...]]:
+        """The lookup stack (desk part 2b) and the memory ids it shows."""
+        active = active_readings(self._notebook.entries, self._readings)
+        if not active:
+            return [], ()
+        on_desk = (
+            {line.ref for line in (*pick.key_lines, *pick.here_lines) if line.kind == "memory"}
+            if pick is not None
+            else set()
+        )
+        return build_lookup_lines(
+            [(self._readings[i], self._lookup_hits.get(i, ())) for i in active],
+            memories=self._graph.active_memories(),
+            visits_for=self.visits,
+            on_desk=on_desk,
+            budget=self.lookup_budget,
+        )
+
+    def _mark_lookups_used(self) -> None:
+        """The recall boost: memories the lookup stack showed this turn."""
+        for memory_id in self._lookup_shown:
+            self._graph.mark_looked_up(memory_id, self._lookup_turn)
+        self._lookup_shown = ()
+
     def _wait_for_writer(self) -> None:
         """Wait for background writer runs, including one a finished run started."""
         while True:
@@ -835,12 +919,17 @@ class Affinity3Module:
         graph this is just the recent turns.
         """
         recalled = self._recall_for_desk(list(present))
+        self._search_lookups()
         with self._state_lock:
             pick = self._ensure_pick(list(present), recalled)
             sections = render_pick_sections(self._graph, pick)
+            # The lookup stack goes after the stable parts (prompt cache).
+            lookup, shown = self._lookup_lines(pick)
+            self._lookup_shown = shown
+            self._lookup_turn = self._notebook.last_session_turn
             recent = self._recent_lines(self._recent_start)
         lines: list[str] = []
-        for section in sections:
+        for section in [*sections, lookup] if lookup else sections:
             lines.extend(section)
             lines.append("")
         if not lines:
@@ -901,9 +990,7 @@ class Affinity3Module:
                         "told_by": name_of(memory.told_by),
                         "change": memory.change,
                         "status": status,
-                        "score": round(
-                            desk_score(memory, now, graph.usage(memory.id).times_used), 2
-                        ),
+                        "score": round(memory_score(graph, memory, now), 2),
                         "on_desk": memory.id in on_desk,
                         "searchable": self._index.has(memory.id),
                     }
@@ -1108,6 +1195,10 @@ class Affinity3Module:
                     "readings": {
                         str(i): r.export_state() for i, r in sorted(self._readings.items())
                     },
+                    "lookup_hits": {
+                        str(i): list(ids) for i, ids in sorted(self._lookup_hits.items())
+                    },
+                    "lookup_shown": {"turn": self._lookup_turn, "ids": list(self._lookup_shown)},
                     "lore_titles": list(self._lore_titles),
                     "total_turns": self._total_turns,
                     "recent_start": self._recent_start,
@@ -1154,6 +1245,14 @@ class Affinity3Module:
                 for i, r in (data.get("readings") or {}).items()
                 if int(i) < len(notebook)
             }
+            self._lookup_hits = {
+                int(i): tuple(str(x) for x in ids)
+                for i, ids in (data.get("lookup_hits") or {}).items()
+                if int(i) < len(notebook)
+            }
+            shown = data.get("lookup_shown") or {}
+            self._lookup_shown = tuple(str(x) for x in shown.get("ids") or ())
+            self._lookup_turn = int(shown.get("turn") or 0)
             self._pending_reads = []
             self._deferred_reads = []
             self._zones = {

@@ -97,22 +97,28 @@ def memories_in_visit(memories: Iterable[GraphMemory], visit: Visit) -> list[Gra
     ]
 
 
+def turns_label(turns: Iterable[int]) -> str:
+    """``turn 5`` or ``turns 5-9`` (empty when there are none)."""
+    ordered = sorted(int(t) for t in turns)
+    if not ordered:
+        return ""
+    first, last = ordered[0], ordered[-1]
+    return f"turn {first}" if first == last else f"turns {first}-{last}"
+
+
+def visit_line(visit: Visit) -> str:
+    """``- Table 4, turns 15-18 (2nd visit)``."""
+    again = f" ({ordinal(visit.number)} visit)" if visit.number > 1 else ""
+    return f"- {visit.name}, {turns_label((visit.first_turn, visit.last_turn))}{again}"
+
+
 def format_visits(visits: list[Visit], tag: str) -> str:
     """Plain lines for the desk, e.g. ``- Table 4, turns 15-18 (2nd visit)``."""
     if not visits:
         return ""
-    lines = [f"Your visits ({tag}), oldest first:"]
-    for visit in visits:
-        turns = (
-            f"turn {visit.first_turn}"
-            if visit.first_turn == visit.last_turn
-            else f"turns {visit.first_turn}-{visit.last_turn}"
-        )
-        again = f" ({_ordinal(visit.number)} visit)" if visit.number > 1 else ""
-        lines.append(f"- {visit.name}, {turns}{again}")
-    return "\n".join(lines)
+    return "\n".join([f"Your visits ({tag}), oldest first:", *(visit_line(v) for v in visits)])
 
 
-def _ordinal(n: int) -> str:
+def ordinal(n: int) -> str:
     suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return f"{n}{suffix}"

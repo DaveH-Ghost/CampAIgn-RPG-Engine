@@ -143,6 +143,8 @@ class Removal:
 class Usage:
     last_used_turn: int = 0
     times_used: int = 0
+    looked_up_turn: int | None = None
+    """Last session turn a lookup put this memory on the desk (the recall boost)."""
 
 
 @dataclass(frozen=True)
@@ -571,6 +573,12 @@ class Graph:
         if relevant:
             usage.times_used += 1
 
+    def mark_looked_up(self, memory_id: str, turn: int) -> None:
+        """Record that a lookup put this memory on the desk. Only the newest
+        lookup counts (the boost is never stacked); importance is unchanged."""
+        usage = self._usage.setdefault(memory_id, Usage())
+        usage.looked_up_turn = int(turn)
+
     # ------------------------------------------------------------------
     # Save / load
     # ------------------------------------------------------------------
@@ -586,10 +594,7 @@ class Graph:
                 {"from": m.from_id, "into": m.into_id, "turn": m.turn} for m in self._merges
             ],
             "removed": [{"memory": r.memory_id, "turn": r.turn} for r in self._removals],
-            "usage": {
-                memory_id: {"last_used_turn": u.last_used_turn, "times_used": u.times_used}
-                for memory_id, u in sorted(self._usage.items())
-            },
+            "usage": {memory_id: _usage_to_dict(u) for memory_id, u in sorted(self._usage.items())},
         }
 
     @classmethod
@@ -615,6 +620,9 @@ class Graph:
             str(memory_id): Usage(
                 last_used_turn=int(u.get("last_used_turn") or 0),
                 times_used=int(u.get("times_used") or 0),
+                looked_up_turn=(
+                    int(u["looked_up_turn"]) if u.get("looked_up_turn") is not None else None
+                ),
             )
             for memory_id, u in (data.get("usage") or {}).items()
         }
@@ -711,3 +719,10 @@ def _memory_from_dict(data: dict[str, Any]) -> GraphMemory:
         covers=tuple(str(c) for c in data.get("covers") or ()),
         zones=tuple(str(z) for z in data.get("zones") or ()),
     )
+
+
+def _usage_to_dict(usage: Usage) -> dict[str, int]:
+    data = {"last_used_turn": usage.last_used_turn, "times_used": usage.times_used}
+    if usage.looked_up_turn is not None:
+        data["looked_up_turn"] = usage.looked_up_turn
+    return data

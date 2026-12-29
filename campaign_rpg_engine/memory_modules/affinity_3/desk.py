@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from campaign_rpg_engine.llm.token_estimate import estimate_prompt_tokens
@@ -96,11 +96,33 @@ def fade_factor(memory: GraphMemory, now: int) -> float:
     return 0.5 ** (age / half_life)
 
 
-def desk_score(memory: GraphMemory, now: int, times_used: int = 0) -> float:
-    """Importance, faded by age, plus a small bonus for how often it was relevant."""
+def desk_score(
+    memory: GraphMemory, now: int, times_used: int = 0, looked_up_turn: int | None = None
+) -> float:
+    """Importance, faded by age, plus a small bonus for how often it was relevant.
+
+    **Recall boost:** a memory a lookup put on the desk also scores as its
+    importance + 1, faded from the lookup turn instead of from when it was
+    made; the higher of the two counts. A later lookup restarts the fade but
+    never adds more than +1. Rules about importance itself (key memories 6+,
+    which feelings never fade, what can be covered) keep using the saved
+    importance, which a lookup never changes.
+    """
     fade = FADE_FLOOR + (1.0 - FADE_FLOOR) * fade_factor(memory, now)
     bonus = min(USAGE_BONUS_CAP, USAGE_BONUS_STEP * max(0, times_used))
-    return memory.importance * fade + bonus
+    score = memory.importance * fade
+    if looked_up_turn is not None:
+        since = max(0, int(now) - int(looked_up_turn))
+        boosted = replace(memory, created_turn=int(now) - since)
+        boost_fade = FADE_FLOOR + (1.0 - FADE_FLOOR) * fade_factor(boosted, now)
+        score = max(score, (memory.importance + 1) * boost_fade)
+    return score + bonus
+
+
+def memory_score(graph: Graph, memory: GraphMemory, now: int) -> float:
+    """:func:`desk_score` with the memory's usage record (bonus and recall boost)."""
+    usage = graph.usage(memory.id)
+    return desk_score(memory, now, usage.times_used, usage.looked_up_turn)
 
 
 def memory_line(memory: GraphMemory) -> str:
@@ -252,7 +274,7 @@ def pick_desk(
 
     scored: list[tuple[float, GraphMemory]] = []
     for memory in graph.active_memories():
-        score = desk_score(memory, now, graph.usage(memory.id).times_used)
+        score = memory_score(graph, memory, now)
         if score >= DESK_MIN_SCORE:
             scored.append((score, memory))
 
@@ -317,7 +339,7 @@ def pick_desk(
         by_meaning = memory.id in recalled_set and memory.importance >= RECALL_MIN_IMPORTANCE
         if not hits and not by_meaning:
             continue
-        score = desk_score(memory, now, graph.usage(memory.id).times_used)
+        score = memory_score(graph, memory, now)
         # Fading decides what shows unprompted. Something just named brings back
         # its memories however old, if they were ever worth it (importance 3+);
         # so does a memory close in meaning to the moment.
