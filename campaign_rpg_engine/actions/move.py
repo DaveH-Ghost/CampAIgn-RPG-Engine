@@ -148,6 +148,8 @@ def move(
 
                 evaluate_triggers_at_position(session, agent, area, trigger_fired)
 
+        if _left_area(agent, area):
+            return _arrived_elsewhere(agent, resolved, standable_goal, goal_blocks)
         if agent.position != standable_goal:
             # A trigger stopped or moved them on the way (a trap, ice): say where
             # they really are, not where they meant to go.
@@ -201,6 +203,8 @@ def move(
         )
         if halted:
             reached = False
+        if _left_area(agent, area):
+            return _arrived_elsewhere(agent, resolved, standable_goal, goal_blocks)
     else:
         agent.position = final_pos
 
@@ -253,6 +257,22 @@ def move(
             resolved,
             final_pos,
             area=area,
+        ),
+    )
+
+
+def _left_area(agent: Agent, area: Area) -> bool:
+    """True when a trigger on the way (a door, a pit) took the mover to another area."""
+    return all(other is not agent for other in area.agents)
+
+
+def _arrived_elsewhere(agent, resolved, goal, goal_blocks) -> ActionOutcome:
+    """They reached the tile that sent them on; their new spot is in another area,
+    so report the tile they stepped onto, not a position in the old room."""
+    return ActionOutcome(
+        result=format_move_arrival_message(resolved, goal, goal_blocks_movement=goal_blocks),
+        passive_result=format_move_arrival_passive(
+            agent.name, resolved, goal, goal_blocks_movement=goal_blocks
         ),
     )
 

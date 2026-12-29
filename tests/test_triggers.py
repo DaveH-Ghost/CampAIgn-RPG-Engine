@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from campaign_rpg_engine.actions.move import move as do_move
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area, GridBounds
@@ -272,3 +273,26 @@ def test_halting_trap_reports_where_an_unlimited_mover_stopped():
     assert agent.position == (2, 0)
     assert "2, 0" in outcome.result or "2,0" in outcome.result
     assert "stopping" in outcome.result.lower()
+
+
+@pytest.mark.parametrize("speed", [None, 20])
+def test_step_on_door_to_another_area_reports_the_door_not_the_new_spot(speed):
+    from campaign_rpg_engine import register_interaction_handler
+
+    def to_hall(session, area, agent, obj, action):
+        session.transfer_agent(agent.id, "hall", (1, 1))
+
+    register_interaction_handler("test_to_hall", to_hall)
+    session = _session_with_trap_at((2, 0))
+    area = session.area
+    session.create_area(area_id="hall", width=3, height=3)
+    trap = next(o for o in area.get_objects() if o.id == "obj_trap_01")
+    trap.actions["trip"].handler_id = "test_to_hall"
+    agent = session.get_active_agent()
+    agent.position = (0, 0)
+    agent.move_speed = speed
+    outcome = do_move(agent, area=area, target="2,0", session=session, trigger_fired=set())
+    assert session.agent_area[agent.id] == "hall"
+    assert "(1, 1)" not in outcome.result
+    assert "stopping" not in outcome.result.lower()
+    assert "2, 0" in outcome.result
