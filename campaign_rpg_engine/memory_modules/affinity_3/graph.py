@@ -30,7 +30,10 @@ LEDGER_HALF_LIFE = 300
 LEDGER_MIN_WEIGHT = 0.1
 """...and stops counting once it falls under this."""
 BIG_REASON_IMPORTANCE = 7
-"""A reason this important (or with a change of 2) never fades."""
+"""A reason this important (or with a change of 2) never fades; a memory this
+important is never covered by a summary."""
+COVER_KINDS = ("did", "saw", "told")
+"""Memory kinds a summary can cover (feelings and impressions stay separate)."""
 
 
 def is_big_reason(memory: GraphMemory) -> bool:
@@ -102,6 +105,8 @@ class GraphMemory:
     """For ``feels``: relationship change -2..+2."""
     replaces: str | None = None
     """For ``knows``: the older impression this one replaces."""
+    covers: tuple[str, ...] = ()
+    """Older small memories this one sums up (they are kept, marked covered)."""
 
 
 @dataclass(frozen=True)
@@ -249,9 +254,13 @@ class Graph:
     def replaced_ids(self) -> set[str]:
         return {memory.replaces for memory in self._memories if memory.replaces}
 
+    def covered_ids(self) -> set[str]:
+        """Memories summed up by a newer one (kept, but off the desk)."""
+        return {mid for memory in self._memories for mid in memory.covers}
+
     def active_memories(self) -> list[GraphMemory]:
-        """Memories not replaced by a newer impression (links follow merges)."""
-        replaced = self.replaced_ids()
+        """Memories not replaced or covered by a newer one (links follow merges)."""
+        replaced = self.replaced_ids() | self.covered_ids()
         active = [memory for memory in self._memories if memory.id not in replaced]
         if not self._merges:
             return active
@@ -384,9 +393,16 @@ class Graph:
         told_by: str | None = None,
         change: int | None = None,
         replaces: str | None = None,
+        covers: tuple[str, ...] | list[str] = (),
         memory_id: str | None = None,
     ) -> GraphMemory:
-        """File one memory. Importance and change are clamped; links must be known dots."""
+        """File one memory. Importance and change are clamped; links must be known dots.
+
+        *covers* lists older memories this one sums up (consolidation). Only small
+        ``did`` / ``saw`` / ``told`` memories (importance under
+        ``BIG_REASON_IMPORTANCE``) that are still active can be covered, by a
+        memory of one of those kinds; big events and feelings always stay separate.
+        """
         if kind not in MEMORY_KINDS:
             raise ValueError(f"Unknown memory kind {kind!r} (expected one of {MEMORY_KINDS}).")
         cleaned = (text or "").strip()
@@ -403,6 +419,19 @@ class Graph:
             raise ValueError(f"Unknown dot id {told_by!r} for told_by.")
         if replaces is not None and self.get_memory(replaces) is None:
             raise ValueError(f"Unknown memory {replaces!r} to replace.")
+        cover_ids = tuple(dict.fromkeys(str(c) for c in covers))
+        if cover_ids:
+            if kind not in COVER_KINDS:
+                raise ValueError(f"Only {COVER_KINDS} memories can cover others.")
+            hidden = self.replaced_ids() | self.covered_ids()
+            for cid in cover_ids:
+                old = self.get_memory(cid)
+                if old is None:
+                    raise ValueError(f"Unknown memory {cid!r} to cover.")
+                if old.kind not in COVER_KINDS or old.importance >= BIG_REASON_IMPORTANCE:
+                    raise ValueError(f"Memory {cid!r} is too important or personal to cover.")
+                if cid in hidden:
+                    raise ValueError(f"Memory {cid!r} is already covered or replaced.")
         resolved = (memory_id or "").strip() or self.new_id("m")
         if self.get_memory(resolved) is not None:
             raise ValueError(f"Memory {resolved!r} already exists.")
@@ -417,6 +446,7 @@ class Graph:
             told_by=told_by if kind == "told" else None,
             change=clamp_change(change) if (kind == "feels" and change is not None) else None,
             replaces=replaces,
+            covers=cover_ids,
         )
         self._memory_index[memory.id] = len(self._memories)
         self._memories.append(memory)
@@ -562,6 +592,8 @@ def _memory_to_dict(memory: GraphMemory) -> dict[str, Any]:
         data["change"] = memory.change
     if memory.replaces is not None:
         data["replaces"] = memory.replaces
+    if memory.covers:
+        data["covers"] = list(memory.covers)
     return data
 
 
@@ -580,4 +612,5 @@ def _memory_from_dict(data: dict[str, Any]) -> GraphMemory:
         told_by=None if told_by is None else str(told_by),
         change=None if change is None else clamp_change(int(change)),
         replaces=None if replaces is None else str(replaces),
+        covers=tuple(str(c) for c in data.get("covers") or ()),
     )

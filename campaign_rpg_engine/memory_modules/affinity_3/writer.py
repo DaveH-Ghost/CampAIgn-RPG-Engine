@@ -20,10 +20,13 @@ from typing import Any
 from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID
 from campaign_rpg_engine.memory_modules.affinity_3.desk import named_dot_ids
 from campaign_rpg_engine.memory_modules.affinity_3.graph import (
+    BIG_REASON_IMPORTANCE,
+    COVER_KINDS,
     DOT_KINDS,
     MEMORY_KINDS,
     Dot,
     Graph,
+    GraphMemory,
     clamp_change,
 )
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import NotebookEntry
@@ -32,6 +35,12 @@ MemoryWriter = Callable[..., str]
 """``writer(prompt, *, turn_number) -> raw reply text``."""
 
 DEFAULT_IMPORTANCE = 4
+PILE_AT = 8
+"""A dot with this many small active memories gets its pile shown for summing up."""
+MAX_PILES_SHOWN = 2
+"""Piles shown per writer call (keeps the prompt small)."""
+MAX_PILE_SHOWN = 12
+"""Memories shown per pile."""
 MAX_IMPRESSIONS_PER_PERSON = 3
 """Current impressions kept per person; a new one past this replaces the oldest."""
 MAX_IMPRESSIONS_SHOWN = MAX_IMPRESSIONS_PER_PERSON
@@ -204,8 +213,9 @@ def build_writer_prompt(
     related = [m for m in graph.active_memories() if not m.about or matter_ids & set(m.about)]
     related.sort(key=lambda m: (m.created_turn, m.id))
     recent_lines = [
-        f"- [turn {m.turns[-1]}] {m.text}" for m in related[-MAX_RECENT_MEMORIES_SHOWN:]
+        f"- (id {m.id}) [turn {m.turns[-1]}] {m.text}" for m in related[-MAX_RECENT_MEMORIES_SHOWN:]
     ]
+    pile_block = _pile_block(graph)
 
     other_lines: list[str] = []
     for dot in matter:
@@ -252,6 +262,7 @@ How to write memories:
 - If something only repeats a memory you already have (listed under "Memories you already have"), skip it.
 - For a quiet stretch of 10 turns, 1 to 3 memories is typical; a fight or a big conversation can need more. Filing nothing is fine.
 - At most one relationships entry per person.
+- Sum up piles: when "Piles to sum up" lists several small memories that say much the same thing, write ONE memory that sums them up and put their ids in covers ("Through the afternoon Grixa kept gloating about her cookie win, and Barnaby kept doubting it"). Keep any detail that still matters. The old ones are kept, just hidden behind the summary. Only cover memories from that list or "Memories you already have"; a summary needs no new turns of its own.
 
 {IMPORTANCE_GUIDE}
 
@@ -263,7 +274,7 @@ merges: when two places, things or events listed below are really the same one: 
 
 Answer with ONLY one JSON object, no markdown:
 {{"new_dots": [{{"id": "new_1", "kind": "place|thing|event", "name": "...", "aliases": [], "note": "one short line"}}],
- "memories": [{{"text": "...", "kind": "did|saw|told|knows", "about": ["id"], "turns": [12], "importance": 5, "told_by": "id or null", "replaces": "id or null"}}],
+ "memories": [{{"text": "...", "kind": "did|saw|told|knows", "about": ["id"], "turns": [12], "importance": 5, "told_by": "id or null", "replaces": "id or null", "covers": []}}],
  "relationships": [{{"id": "person id", "change": 1, "reason": "...", "turns": [12], "importance": 5, "stance": "short or null"}}],
  "event_notes": [{{"id": "event id", "note": "..."}}],
  "merges": []}}
@@ -276,7 +287,7 @@ Places, things and events you already know:
 
 Memories you already have (don't save these again):
 {chr(10).join(recent_lines) or "(none)"}
-{lore_block}
+{pile_block}{lore_block}
 Notes to file ({span}):
 {format_entries(batch.entries)}
 """.strip()
@@ -526,6 +537,75 @@ def _heard_not_seen(
     return best if words & spoken[best] else None
 
 
+def _checked_covers(graph: Graph, raw: Any, kind: str, text: str, report: Any) -> list[GraphMemory]:
+    """The memories a summary may really cover (bad ids are dropped one by one).
+
+    Needs at least two, each active, small (importance under 7) and of a kind
+    that can be summed up; the summary must share a word or a link with them.
+    """
+    ids = _str_list(raw)
+    if not ids:
+        return []
+    if kind not in COVER_KINDS:
+        report.dropped.append(f"covers on {text!r}: a {kind} memory can't sum others up")
+        return []
+    hidden = graph.replaced_ids() | graph.covered_ids()
+    out: list[GraphMemory] = []
+    for mid in dict.fromkeys(ids):
+        old = graph.get_memory(mid)
+        if (
+            old is None
+            or mid in hidden
+            or old.kind not in COVER_KINDS
+            or old.importance >= BIG_REASON_IMPORTANCE
+        ):
+            report.dropped.append(f"covers {mid!r} on {text!r}: not a small memory you have")
+            continue
+        out.append(old)
+    if len(out) < 2:
+        if out:
+            report.dropped.append(f"covers on {text!r}: a summary needs at least two memories")
+        return []
+    words = _content_words(text)
+    old_words = set().union(*(_content_words(m.text) for m in out))
+    if words and not (words & old_words):
+        report.dropped.append(f"covers on {text!r}: doesn't match what it covers")
+        return []
+    return out
+
+
+def _pile_block(graph: Graph) -> str:
+    """Prompt part listing the biggest piles of small memories about one dot."""
+    piles = coverable_piles(graph)[:MAX_PILES_SHOWN]
+    if not piles:
+        return ""
+    dots = graph.dots()
+    parts = ["", "Piles to sum up (small memories about the same one; see the rules):"]
+    for dot_id, memories in piles:
+        dot = dots.get(dot_id)
+        parts.append(f"About {dot.name if dot else dot_id} (id {dot_id}):")
+        parts.extend(
+            f"- (id {m.id}) [turn {m.turns[-1]}] {m.text}" for m in memories[:MAX_PILE_SHOWN]
+        )
+    return "\n".join(parts) + "\n"
+
+
+def coverable_piles(graph: Graph) -> list[tuple[str, list[GraphMemory]]]:
+    """Dots with at least ``PILE_AT`` active small memories that a summary may cover,
+    biggest pile first (oldest memories first in each)."""
+    by_dot: dict[str, list[GraphMemory]] = {}
+    for memory in graph.active_memories():
+        if memory.kind not in COVER_KINDS or memory.importance >= BIG_REASON_IMPORTANCE:
+            continue
+        for dot_id in memory.about:
+            by_dot.setdefault(dot_id, []).append(memory)
+    piles = [(d, ms) for d, ms in by_dot.items() if len(ms) >= PILE_AT]
+    piles.sort(key=lambda item: (-len(item[1]), item[0]))
+    for _dot_id, memories in piles:
+        memories.sort(key=lambda m: (m.created_turn, m.id))
+    return piles
+
+
 def _oldest_impression_over_cap(graph: Graph, about: list[str], replaced: set[str]) -> str | None:
     """Impressions are replaced, not stacked: once a person already has
     ``MAX_IMPRESSIONS_PER_PERSON`` current ones, a new one replaces the oldest."""
@@ -581,6 +661,8 @@ class ApplyReport:
     memories_added: int = 0
     relationships_added: int = 0
     stances_set: int = 0
+    summaries: int = 0
+    """Memories that sum up (cover) older ones."""
     claims_fixed: int = 0
     """``saw`` memories turned into ``told`` ones (only heard, never seen)."""
     event_notes: int = 0
@@ -712,7 +794,8 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             report.dropped.append(f"memory {text!r}: needs text and a known kind")
             return
         turns = checked_turns(item.get("turns"))
-        if not turns:
+        covered = _checked_covers(graph, item.get("covers"), kind, text, report)
+        if not turns and not covered:
             report.dropped.append(f"memory {text!r}: cites no turn from these notes")
             return
         about: list[str] = []
@@ -722,7 +805,16 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
                 report.dropped.append(f"link {raw_id!r} on {text!r}: unknown id")
             elif real not in about:
                 about.append(real)
-        if not _matches_turns(text, about, turns, batch, graph.dots()):
+        if covered:
+            # A summary: its turns are the covered memories' turns (plus any new ones),
+            # and it must share words or links with what it covers.
+            about.extend(d for m in covered for d in m.about if d not in about)
+            new_turns = turns
+            turns = sorted({t for m in covered for t in m.turns} | set(turns))
+            if new_turns and not _matches_turns(text, about, new_turns, batch, graph.dots()):
+                report.dropped.append(f"memory {text!r}: nothing in turns {new_turns} matches")
+                return
+        elif not _matches_turns(text, about, turns, batch, graph.dots()):
             report.dropped.append(f"memory {text!r}: nothing in turns {turns} matches")
             return
         if kind == "saw":
@@ -762,9 +854,12 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             told_by=told_by,
             change=change,
             replaces=replaces,
+            covers=[m.id for m in covered],
         )
         if replaces is not None:
             replaced.add(replaces)
+        if covered:
+            report.summaries += 1
         report.memories_added += 1
 
     each("memories", "memory", memory)

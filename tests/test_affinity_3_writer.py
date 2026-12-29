@@ -521,9 +521,12 @@ def test_prompt_shows_recent_memories_so_they_are_not_saved_again():
     shown = prompt.split("Memories you already have (don't save these again):\n")[1]
     shown = shown.split("\n\n")[0].splitlines()
     assert len(shown) == 15  # only the newest
-    assert shown[-1] == "- [turn 21] You promised to bake for the fair."
-    assert "- [turn 20] Grixa chanted the scoreboard (20)." in shown
-    assert "Grixa chanted the scoreboard (5)." not in prompt  # too old
+    assert shown[-1].endswith("[turn 21] You promised to bake for the fair.")
+    assert shown[-1].startswith("- (id m_")  # ids, so a summary can cover them
+    assert any(x.endswith("[turn 20] Grixa chanted the scoreboard (20).") for x in shown)
+    assert not any("scoreboard (5)." in x for x in shown)  # too old for this list...
+    pile = prompt.split("Piles to sum up (small")[1]
+    assert "scoreboard (5)." in pile  # ...but shown in the pile to sum up
     assert "far mill burned" not in prompt  # not about anyone or anything here
     assert "Fold repeats into one memory" in prompt
 
@@ -762,3 +765,71 @@ def test_facts_and_narration_count_as_seen():
         module.graph, data, WriterBatch(list(module.notebook.entries), OWNER, directory)
     )
     assert [m.kind for m in module.graph.memories] == ["saw"]
+
+
+# ----------------------------------------------------------------------
+# Consolidation: a summary covers a pile of small memories
+# ----------------------------------------------------------------------
+
+
+def test_a_summary_covers_a_pile_and_keeps_the_old_ones():
+    module = _module(FakeWriter())
+    graph = module.graph
+    graph.add_dot("character", "Kai", dot_id="agent_kai")
+    pile = [
+        graph.add_memory(
+            f"Kai gloated about winning the cookie contest ({t}).",
+            "saw",
+            about=["agent_kai"],
+            turns=[t],
+            importance=3,
+        )
+        for t in range(1, 9)
+    ]
+    big = graph.add_memory(
+        "Kai won the cookie contest.", "saw", about=["agent_kai"], turns=[1], importance=8
+    )
+    feel = graph.add_memory(
+        "Kai's gloating annoyed you.",
+        "feels",
+        about=["agent_kai"],
+        turns=[2],
+        importance=3,
+        change=-1,
+    )
+    _see(module, 20, "Kai hums.")
+    prompt = build_writer_prompt(graph, _batch(module), agent_name="Mira")
+    assert "Piles to sum up (small" in prompt and pile[0].id in prompt
+    data = parse_writer_reply(
+        _reply(
+            memories=[
+                {
+                    "text": "Kai kept gloating about winning the cookie contest all afternoon.",
+                    "kind": "saw",
+                    "about": ["agent_kai"],
+                    "covers": [m.id for m in pile] + [big.id, feel.id, "m_999"],
+                    "importance": 4,
+                },
+                {"text": "One alone.", "kind": "saw", "covers": [pile[0].id]},
+                {"text": "Kai is a gloater.", "kind": "knows", "covers": [pile[1].id, pile[2].id]},
+            ]
+        )
+    )
+    report = apply_writer_reply(graph, data, _batch(module))
+    assert report.summaries == 1
+    summary = graph.memories[-1]
+    assert summary.covers == tuple(m.id for m in pile)  # big, feels and unknown left out
+    assert summary.turns == tuple(range(1, 9))
+    active = {m.id for m in graph.active_memories()}
+    assert not active & {m.id for m in pile}  # hidden behind the summary...
+    assert {big.id, feel.id, summary.id} <= active  # ...big events and feelings stay
+    assert len(graph.memories) == 11  # nothing deleted
+    rel = graph.relationship("agent_kai")
+    assert rel is not None and rel.score == -1  # the ledger is untouched
+    assert "One alone." not in [m.text for m in graph.memories]  # needs two to cover
+    copy = create_module_from_state("affinity_3", module.export_state())
+    assert isinstance(copy, Affinity3Module)
+    assert copy.graph.memories[-1].covers == summary.covers
+    assert "Piles to sum up (small" not in build_writer_prompt(
+        graph, _batch(module), agent_name="Mira"
+    )

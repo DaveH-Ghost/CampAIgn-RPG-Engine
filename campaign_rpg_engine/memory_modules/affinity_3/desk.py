@@ -2,11 +2,11 @@
 
 Order, top to bottom (stable parts first, for the prompt cache):
 
-1. **Key memories** (~25% of the budget): highest desk score, newer first on
-   ties. At most :data:`MAX_PER_EVENT` memories per event dot; further ones
+1. **Key memories** (up to ~25% of the budget, at most 10): notable memories
+   only (importance 6+), highest desk score, newer first on ties. At most :data:`MAX_PER_EVENT` memories per event dot; further ones
    show as the event's grouped note instead (once).
-2. **Here and now** (~35%): memories linked to dots present or named in the
-   last few turns, ranked by score + recency bonus + a bonus per focus dot,
+2. **Here and now** (up to ~35%, at most 8 memories): memories linked to dots
+   present or named in the last few turns, with a desk score of 2.5+, ranked by score + recency bonus + a bonus per focus dot,
    plus relationship lines for people present. Nothing already in part 1.
 3. **Recent turns** (~40%): word for word (kept by the module).
 
@@ -17,6 +17,8 @@ arrives or leaves (see :class:`DeskPick`), not every turn.
 ago it happened) + a small bonus for how often it was relevant. Personal
 memories (``feels``, ``knows``) fade four times slower. A memory whose score
 falls under :data:`DESK_MIN_SCORE` leaves the desk; it stays in the graph.
+The budgets are ceilings, not targets: parts 1 and 2 hold only what clears
+their bars, so a character with little that matters gets a short desk.
 All numbers are starting guesses, to tune in live tests.
 """
 
@@ -50,6 +52,13 @@ FADE_FLOOR = 0.25
 """Share of the importance a memory keeps however old it is."""
 DESK_MIN_SCORE = 1.5
 """Memories scoring under this leave the desk (old, small ones)."""
+KEY_MIN_IMPORTANCE = 6
+"""Key memories are notable ones only (6+ on the writer's scale); the budget is a
+ceiling, not a target, so a quiet character gets a short key part."""
+MAX_KEY_MEMORIES = 10
+HERE_MIN_SCORE = 2.5
+"""Here-and-now memories need at least this desk score (importance 3+ while fresh)."""
+MAX_HERE_MEMORIES = 8
 USAGE_BONUS_STEP = 0.1
 USAGE_BONUS_CAP = 1.0
 
@@ -210,6 +219,8 @@ def pick_desk(
     per_event: dict[str, int] = {}
     noted: set[str] = set()
     for _score, memory in sorted(scored, key=lambda sm: (-sm[0], -sm[1].created_turn, sm[1].id)):
+        if memory.importance < KEY_MIN_IMPORTANCE or len(key_ids) >= MAX_KEY_MEMORIES:
+            continue
         events = [d for d in memory.about if d in dots and dots[d].kind == "event"]
         full = [d for d in events if per_event.get(d, 0) >= MAX_PER_EVENT]
         if full:
@@ -249,7 +260,7 @@ def pick_desk(
 
     ranked: list[tuple[float, GraphMemory]] = []
     for score, memory in scored:
-        if memory.id in key_ids:
+        if memory.id in key_ids or score < HERE_MIN_SCORE:
             continue
         hits = len(focus.intersection(memory.about))
         if not hits:
@@ -257,6 +268,8 @@ def pick_desk(
         rank = score + HERE_RECENCY_BONUS * fade_factor(memory, now) + HERE_FOCUS_BONUS * hits
         ranked.append((rank, memory))
     for _rank, memory in sorted(ranked, key=lambda rm: (-rm[0], -rm[1].created_turn, rm[1].id)):
+        if len(here_memories) >= MAX_HERE_MEMORIES:
+            break
         cost = line_cost(memory_line(memory))
         if used + cost > here_budget:
             continue

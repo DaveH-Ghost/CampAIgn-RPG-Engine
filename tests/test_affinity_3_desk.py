@@ -13,6 +13,7 @@ from campaign_rpg_engine.memory_modules.affinity_3.desk import (
     DESK_MIN_SCORE,
     HERE_HEADING,
     KEY_HEADING,
+    MAX_HERE_MEMORIES,
     MAX_PER_EVENT,
     RECENT_HEADING,
     desk_score,
@@ -246,7 +247,7 @@ def test_old_small_memories_fade_and_personal_ones_stay():
         "feels",
         about=["agent_kai"],
         turns=[1],
-        importance=5,
+        importance=6,
         change=2,
     )
     graph.add_memory("A distant city fell to raiders.", "told", about=[], turns=[1], importance=9)
@@ -439,13 +440,32 @@ def test_relationship_line_shows_the_faded_score_and_hides_faded_reasons():
     )
     _at_turn(module, 5)
     line = next(
-        x for x in _section(module.render_desk(present=["agent_kai"]), HERE_HEADING) if "Kai" in x
+        x for x in _section(module.render_desk(present=["agent_kai"]), HERE_HEADING) if "Kai (" in x
     )
     assert "(-1)" in line and "mocked" in line  # -3 + 2 = -1, grudges shown
     _at_turn(module, 5 + LEDGER_FRESH_TURNS + 10 * LEDGER_HALF_LIFE)
     graph.add_dot("place", "The river", dot_id="place_river")  # graph change -> re-pick
     line = next(
-        x for x in _section(module.render_desk(present=["agent_kai"]), HERE_HEADING) if "Kai" in x
+        x for x in _section(module.render_desk(present=["agent_kai"]), HERE_HEADING) if "Kai (" in x
     )
     assert "river" in line and "mocked" not in line  # the old grudges faded away
     assert "(+2)" in line
+
+
+def test_budget_is_a_ceiling_not_a_target():
+    """200 small memories about someone present don't fill the desk."""
+    module = _kai_module()
+    for turn in range(1, 201):
+        module.graph.add_memory(
+            f"Kai hummed a tune ({turn}).", "saw", about=["agent_kai"], turns=[turn], importance=3
+        )
+    module.graph.add_memory(
+        "Kai saved you from the fire.", "saw", about=["agent_kai"], turns=[150], importance=9
+    )
+    _at_turn(module, 201)
+    desk = module.render_desk(present=["agent_kai"])
+    key = _section(desk, KEY_HEADING)
+    here = _section(desk, HERE_HEADING)
+    assert key == ["- Kai saved you from the fire."]  # only notable ones are key
+    assert len(here) <= MAX_HERE_MEMORIES
+    assert estimate_prompt_tokens(desk) < module.desk_budget // 2
