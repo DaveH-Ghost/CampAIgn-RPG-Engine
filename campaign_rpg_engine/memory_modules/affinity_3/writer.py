@@ -305,7 +305,7 @@ How to write memories:
 - If something only repeats a memory you already have (listed under "Memories you already have"), skip it.
 - For 10 turns of talk, 0 to 2 memories is typical; a fight or a big event can need up to 5. Filing nothing is fine. Only your most important memories are kept if you write more.
 - At most one relationships entry per person.
-- Sum up piles: when "Piles to sum up" lists several small memories that say much the same thing, write ONE memory that sums them up and put their ids in covers ("Through the afternoon Grixa kept gloating about her cookie win, and Barnaby kept doubting it"). Keep any detail that still matters. The old ones are kept, just hidden behind the summary. Only cover memories from that list or "Memories you already have"; a summary needs no new turns of its own.
+- Sum up piles: for EACH pile under "Piles to sum up", write ONE memory that sums it up and put the ids it sums up in covers (leave out any that don't fit) ("Through the afternoon Grixa kept gloating about her cookie win, and Barnaby kept doubting it"). Keep any detail that still matters. The old ones are kept, just hidden behind the summary. Only cover memories from that list or "Memories you already have"; a summary needs no new turns of its own.
 
 {IMPORTANCE_GUIDE}
 
@@ -626,7 +626,10 @@ def _pile_block(graph: Graph) -> str:
     if not piles:
         return ""
     dots = graph.dots()
-    parts = ["", "Piles to sum up (small memories about the same one; see the rules):"]
+    parts = [
+        "",
+        "Piles to sum up (small memories about the same one; write one summary per pile, see the rules):",
+    ]
     for dot_id, memories in piles:
         dot = dots.get(dot_id)
         parts.append(f"About {dot.name if dot else dot_id} (id {dot_id}):")
