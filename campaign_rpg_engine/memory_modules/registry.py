@@ -85,6 +85,25 @@ SUMMARY_FLAG_MODULES = frozenset({"rolling_summary", "affinity", "affinity_2"})
 DESK_BUDGET_MODULES = frozenset({"affinity_3"})
 
 
+# Settings (not state) per module, as create_module config keys. Used so an
+# agent template brings back a character's memory settings, not just its module.
+_SUMMARY_KEYS = ("summary_interval", "max_summary_chars", "summary_tail")
+MODULE_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
+    "recent_turns": ("window",),
+    "salient_turns": ("char_budget",),
+    "rolling_summary": _SUMMARY_KEYS,
+    "affinity": _SUMMARY_KEYS,
+    "affinity_2": (*_SUMMARY_KEYS, "char_budget"),
+    "affinity_3": ("desk_budget", "writer_interval", "writer_trigger_tokens"),
+}
+
+
+def export_module_config(module: MemoryModule) -> dict[str, int]:
+    """A module's settings as ``create_module`` config (empty for unknown modules)."""
+    keys = MODULE_CONFIG_KEYS.get(getattr(module, "module_id", ""), ())
+    return {key: int(getattr(module, key)) for key in keys if hasattr(module, key)}
+
+
 def default_module_id() -> str:
     return DEFAULT_MODULE_ID
 

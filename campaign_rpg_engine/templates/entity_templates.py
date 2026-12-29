@@ -13,6 +13,7 @@ from campaign_rpg_engine.edit.world_edit_api import (
 from campaign_rpg_engine.memory import Memory
 from campaign_rpg_engine.memory_modules.registry import (
     create_module_from_state,
+    export_module_config,
     export_module_state,
     is_module_loaded,
     unknown_memory_module_message,
@@ -70,6 +71,7 @@ def export_agent_template(
         "is_player": agent.is_player,
         "inactive": agent.inactive,
         "memory_module": agent.memory.module_id,
+        "memory_config": export_module_config(agent.memory.module),
         "private_data": agent.private_data,
         "include_memory": include_memory,
         "preserve_id": bool(preserve_id),
@@ -261,6 +263,20 @@ def spawn_agent_from_template(
             return WorldMutationResult(ok=False, message=str(exc))
     else:
         memory_module = str(template.get("memory_module", "")).strip() or None
+        config = template.get("memory_config")
+        if memory_module and isinstance(config, dict) and config:
+            # Memory settings saved with the template (desk size, windows, ...).
+            if not is_module_loaded(memory_module):
+                return WorldMutationResult(
+                    ok=False, message=unknown_memory_module_message(memory_module)
+                )
+            try:
+                memory = Memory(
+                    module_id=memory_module, **{str(k): int(v) for k, v in config.items()}
+                )
+            except (TypeError, ValueError) as exc:
+                return WorldMutationResult(ok=False, message=f"Template memory_config: {exc}")
+            memory_module = None
 
     move_speed = template.get("move_speed")
     if move_speed is not None:

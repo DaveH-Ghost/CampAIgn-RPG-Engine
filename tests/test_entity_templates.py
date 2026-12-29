@@ -181,3 +181,38 @@ def test_spawn_agent_preserve_id_rejects_duplicate(session: Session) -> None:
     assert not placed.ok
     assert "already exists" in placed.message
     assert session.get_agent(agent.id) is agent
+
+
+def test_template_keeps_memory_settings(session: Session) -> None:
+    created = session.create_agent(
+        name="Sage", position=(0, 0), personality=".", memory_module="affinity_3"
+    )
+    agent = created.agent
+    assert agent is not None
+    agent.memory.module.desk_budget = 4000
+    agent.memory.module.writer_interval = 5
+    template = export_agent_template(agent, include_memory=False)
+    assert template["memory_config"]["desk_budget"] == 4000
+
+    placed = spawn_agent_from_template(session, template, (2, 2))
+    assert placed.ok and placed.agent is not None
+    module = placed.agent.memory.module
+    assert module.module_id == "affinity_3"
+    assert module.desk_budget == 4000 and module.writer_interval == 5
+    assert module is not agent.memory.module
+
+    # Older templates without settings still spawn with the defaults.
+    del template["memory_config"]
+    again = spawn_agent_from_template(session, template, (3, 3))
+    assert again.ok and again.agent is not None
+    assert again.agent.memory.module.desk_budget == 2500
+
+
+def test_template_rejects_bad_memory_settings(session: Session) -> None:
+    created = session.create_agent(
+        name="Sage", position=(0, 0), personality=".", memory_module="affinity_3"
+    )
+    template = export_agent_template(created.agent, include_memory=False)
+    template["memory_config"] = {"desk_budget": 5}
+    result = spawn_agent_from_template(session, template, (2, 2))
+    assert not result.ok and "desk_budget" in result.message

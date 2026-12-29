@@ -274,3 +274,33 @@ def test_memory_never_learns_who_the_player_is():
         state = json.dumps(_module(agent).export_state()).lower()
         assert "player" not in state
         assert "player" not in _module(agent).render_recent().lower()
+
+
+def test_create_agent_affinity_3_flags():
+    from campaign_rpg_engine.area import create_initial_area
+    from campaign_rpg_engine.area_edit import create_agent_from_args
+
+    area = create_initial_area()
+    agent, msg = create_agent_from_args(
+        area,
+        'name "Sage" personality "x" memory affinity_3 memory-desk-budget 4000 '
+        "memory-writer-interval 6 memory-writer-trigger 2000 at 0,0",
+    )
+    assert agent is not None, msg
+    module = agent.memory.module
+    assert module.module_id == "affinity_3"
+    assert (module.desk_budget, module.writer_interval, module.writer_trigger_tokens) == (
+        4000,
+        6,
+        2000,
+    )
+    assert "desk=4000" in msg
+
+    bad, msg = create_agent_from_args(
+        area, 'name "X" personality "x" memory affinity_2 memory-desk-budget 4000 at 1,1'
+    )
+    assert bad is None and "only valid with memory affinity_3" in msg
+    low, msg = create_agent_from_args(
+        area, 'name "Y" personality "x" memory affinity_3 memory-desk-budget 10 at 1,1'
+    )
+    assert low is None and "desk_budget" in msg
