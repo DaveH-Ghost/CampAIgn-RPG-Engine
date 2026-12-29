@@ -261,3 +261,14 @@ def test_trigger_handler_knows_the_tile_stepped_from():
         assert last_step_from(agent) is None  # only during the walk
     finally:
         clear_handlers_for_tests()
+
+
+def test_halting_trap_reports_where_an_unlimited_mover_stopped():
+    session = _session_with_trap_at((2, 0))
+    agent = session.get_active_agent()
+    agent.position = (0, 0)
+    agent.move_speed = None  # unlimited (Studio's default)
+    outcome = do_move(agent, area=session.area, target="4,0", session=session, trigger_fired=set())
+    assert agent.position == (2, 0)
+    assert "2, 0" in outcome.result or "2,0" in outcome.result
+    assert "stopping" in outcome.result.lower()

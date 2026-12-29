@@ -148,6 +148,16 @@ def move(
 
                 evaluate_triggers_at_position(session, agent, area, trigger_fired)
 
+        if agent.position != standable_goal:
+            # A trigger stopped or moved them on the way (a trap, ice): say where
+            # they really are, not where they meant to go.
+            return ActionOutcome(
+                result=format_move_towards_message(resolved, agent.position, area=area),
+                passive_result=format_move_towards_passive(
+                    agent.name, resolved, agent.position, area=area
+                ),
+            )
+
         return ActionOutcome(
             result=format_move_arrival_message(
                 resolved,
