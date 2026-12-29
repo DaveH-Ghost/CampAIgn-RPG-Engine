@@ -469,3 +469,30 @@ def test_budget_is_a_ceiling_not_a_target():
     assert key == ["- Kai saved you from the fire."]  # only notable ones are key
     assert len(here) <= MAX_HERE_MEMORIES
     assert estimate_prompt_tokens(desk) < module.desk_budget // 2
+
+
+def test_an_old_memory_comes_back_the_moment_it_is_named():
+    """500 turns later someone mentions the contest: no graph change needed."""
+    module = _kai_module()
+    graph = module.graph
+    contest = graph.add_dot("event", "Cookie contest").id
+    graph.add_memory("You won the cookie contest.", "did", about=[contest], turns=[5], importance=6)
+    for i in range(12):  # newer big moments crowd the key memories
+        graph.add_memory(
+            f"You fought off raiders at the bridge ({i}).",
+            "did",
+            about=[],
+            turns=[400 + i],
+            importance=9,
+        )
+    _at_turn(module, 500)
+    desk = module.render_desk()
+    assert "- You won the cookie contest." not in desk
+    _say(module, 1, 501, "Did you hear? Someone won the cookie contest against a great baker.")
+    desk = module.render_desk()
+    assert "- You won the cookie contest." in _section(desk, HERE_HEADING)
+    # Once it's on the desk, more talk about it doesn't re-pick (prompt cache).
+    pick = module._pick
+    _say(module, 2, 502, "The cookie contest was years ago.")
+    module.render_desk()
+    assert module._pick is pick

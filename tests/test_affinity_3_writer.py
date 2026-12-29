@@ -909,3 +909,19 @@ def test_people_notes_give_one_line_per_person():
     line = next(x for x in desk.splitlines() if x.startswith("- Kai: "))
     assert line.startswith("- Kai: Your teacher from the market school. ")
     assert "Kai (1)" in line and "Kai offered to teach you (+1)" in line
+
+
+def test_writer_sees_the_big_old_memory_about_something_named():
+    module = _module(FakeWriter())
+    graph = module.graph
+    contest = graph.add_dot("event", "Cookie contest").id
+    graph.add_dot("character", "Kai", dot_id="agent_kai")
+    graph.add_memory("You won the cookie contest.", "did", about=[contest], turns=[5], importance=9)
+    for t in range(100, 130):  # lots of newer memories about Kai
+        graph.add_memory(
+            f"Kai picked up his kid ({t}).", "saw", about=["agent_kai"], turns=[t], importance=3
+        )
+    _see(module, 500, 'Kai says: "Someone won the cookie contest against a great baker."')
+    prompt = build_writer_prompt(graph, _batch(module), agent_name="Grixa")
+    shown = prompt.split("Memories you already have (don't save these again):\n")[1]
+    assert "You won the cookie contest." in shown.split("\n\n")[0]

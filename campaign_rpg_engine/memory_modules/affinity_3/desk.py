@@ -6,7 +6,8 @@ Order, top to bottom (stable parts first, for the prompt cache):
    only (importance 6+), highest desk score, newer first on ties. At most :data:`MAX_PER_EVENT` memories per event dot; further ones
    show as the event's grouped note instead (once).
 2. **Here and now** (up to ~35%, at most 8 memories): memories linked to dots
-   present or named in the last few turns, with a desk score of 2.5+, ranked by score + recency bonus + a bonus per focus dot,
+   present or named in the last few turns, with a desk score of 2.5+ (a dot
+   just named brings back its memories of importance 3+ however faded), ranked by score + recency bonus + a bonus per focus dot,
    plus relationship lines for people present. Nothing already in part 1.
 3. **Recent turns** (~40%): word for word (kept by the module).
 
@@ -184,9 +185,22 @@ class DeskPick:
     picked_turn: int
     key_lines: tuple[DeskLine, ...] = ()
     here_lines: tuple[DeskLine, ...] = ()
+    named: tuple[str, ...] = ()
+    """Dots named in the recent turns (that have memories) when this was picked."""
 
-    def matches(self, graph_version: int, present: tuple[str, ...]) -> bool:
-        return self.graph_version == graph_version and self.present == present
+    def matches(
+        self, graph_version: int, present: tuple[str, ...], named: tuple[str, ...] = ()
+    ) -> bool:
+        """Still good: same graph, same people, and nothing newly named.
+
+        A dot dropping out of the recent turns doesn't trigger a re-pick (that
+        would churn the prompt cache); only a newly named one with memories does.
+        """
+        return (
+            self.graph_version == graph_version
+            and self.present == present
+            and set(named) <= set(self.named)
+        )
 
     def export_state(self) -> dict[str, Any]:
         return {
@@ -195,6 +209,7 @@ class DeskPick:
             "picked_turn": self.picked_turn,
             "key": [[line.kind, line.ref] for line in self.key_lines],
             "here": [[line.kind, line.ref] for line in self.here_lines],
+            "named": list(self.named),
         }
 
     @classmethod
@@ -207,6 +222,7 @@ class DeskPick:
             picked_turn=int(data.get("picked_turn") or 0),
             key_lines=tuple(DeskLine(str(k), str(r)) for k, r in data.get("key") or ()),
             here_lines=tuple(DeskLine(str(k), str(r)) for k, r in data.get("here") or ()),
+            named=tuple(str(x) for x in data.get("named") or ()),
         )
 
 
@@ -222,7 +238,8 @@ def pick_desk(
     """Choose the key memories and the here-and-now lines within their budgets."""
     dots = graph.dots()
     present_ids = tuple(sorted(dot_id for dot_id in set(present) if dot_id in dots))
-    focus = set(present_ids) | {dot_id for dot_id in named if dot_id in dots}
+    named_ids = tuple(sorted({dot_id for dot_id in named if dot_id in dots}))
+    focus = set(present_ids) | set(named_ids)
 
     scored: list[tuple[float, GraphMemory]] = []
     for memory in graph.active_memories():
@@ -278,11 +295,20 @@ def pick_desk(
             used += cost
 
     ranked: list[tuple[float, GraphMemory]] = []
-    for score, memory in scored:
-        if memory.id in key_ids or score < HERE_MIN_SCORE:
+    named_set = set(named_ids)
+    for memory in graph.active_memories():
+        if memory.id in key_ids:
             continue
         hits = len(focus.intersection(memory.about))
         if not hits:
+            continue
+        score = desk_score(memory, now, graph.usage(memory.id).times_used)
+        # Fading decides what shows unprompted. Something just named brings back
+        # its memories however old, if they were ever worth it (importance 3+).
+        recalled = bool(named_set.intersection(memory.about)) and (
+            memory.importance >= HERE_MIN_SCORE
+        )
+        if score < HERE_MIN_SCORE and not recalled:
             continue
         rank = score + HERE_RECENCY_BONUS * fade_factor(memory, now) + HERE_FOCUS_BONUS * hits
         ranked.append((rank, memory))
@@ -301,6 +327,7 @@ def pick_desk(
         picked_turn=int(now),
         key_lines=tuple(key_lines),
         here_lines=tuple(here_memories + relationship_lines),
+        named=named_ids,
     )
 
 

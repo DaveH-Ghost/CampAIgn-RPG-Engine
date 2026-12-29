@@ -41,6 +41,8 @@ MAX_PILES_SHOWN = 2
 """Piles shown per writer call (keeps the prompt small)."""
 MAX_PILE_SHOWN = 12
 """Memories shown per pile."""
+MAX_TOP_PER_DOT = 2
+"""Most important memories shown per person or thing in the notes, however old."""
 MAX_PERSON_NOTE_CHARS = 240
 """A person's note is one short line (about 25 words); longer ones are dropped."""
 MAX_NEW_MEMORIES = 5
@@ -222,9 +224,21 @@ def build_writer_prompt(
     matter_ids = {dot.id for dot in matter} | set(people_ids)
     related = [m for m in graph.active_memories() if not m.about or matter_ids & set(m.about)]
     related.sort(key=lambda m: (m.created_turn, m.id))
-    recent_lines = [
-        f"- (id {m.id}) [turn {m.turns[-1]}] {m.text}" for m in related[-MAX_RECENT_MEMORIES_SHOWN:]
-    ]
+    shown = related[-MAX_RECENT_MEMORIES_SHOWN:]
+    # Plus the most important memories about each person or thing in these notes,
+    # however old, so a big moment from long ago is never filed again as new.
+    shown_ids = {m.id for m in shown}
+    for dot in matter:
+        top = sorted(
+            (m for m in related if dot.id in m.about),
+            key=lambda m: (-m.importance, -m.created_turn, m.id),
+        )[:MAX_TOP_PER_DOT]
+        for memory in top:
+            if memory.id not in shown_ids:
+                shown.append(memory)
+                shown_ids.add(memory.id)
+    shown.sort(key=lambda m: (m.created_turn, m.id))
+    recent_lines = [f"- (id {m.id}) [turn {m.turns[-1]}] {m.text}" for m in shown]
     pile_block = _pile_block(graph)
 
     other_lines: list[str] = []

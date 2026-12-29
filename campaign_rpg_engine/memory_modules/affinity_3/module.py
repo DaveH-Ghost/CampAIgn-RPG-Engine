@@ -500,6 +500,14 @@ class Affinity3Module:
             if other.id != ctx.agent.id and can_observe_agent(ctx.agent, other, ctx.area)
         ]
 
+    def _named_with_memories(self, dots: dict) -> tuple[str, ...]:
+        """Dots named in the recent turns that have active memories (worth a re-pick)."""
+        named = named_dot_ids(dots, self._named_text())
+        if not named:
+            return ()
+        linked = {d for m in self._graph.active_memories() for d in m.about}
+        return tuple(sorted(d for d in named if d in linked))
+
     def _named_text(self) -> str:
         """Notebook text of the last :data:`NAMED_TURNS` own turns and what came after."""
         entries = self._notebook.entries
@@ -514,18 +522,21 @@ class Affinity3Module:
         return "\n".join(entry.text for entry in entries[start:])
 
     def _ensure_pick(self, present: list[str]) -> DeskPick:
-        """Re-pick parts 1 and 2 only when the graph changed or someone came or left."""
+        """Re-pick parts 1 and 2 only when the graph changed, someone came or left,
+        or something with memories behind it was just named (old memories come
+        back the moment they matter)."""
         dots = self._graph.dots()
         present_key = tuple(sorted({p for p in present if p in dots}))
+        named = self._named_with_memories(dots)
         pick = self._pick
-        if pick is not None and pick.matches(self._graph.version, present_key):
+        if pick is not None and pick.matches(self._graph.version, present_key, named):
             return pick
         now = self._notebook.last_session_turn
         pick = pick_desk(
             self._graph,
             now=now,
             present=present_key,
-            named=named_dot_ids(dots, self._named_text()),
+            named=named,
             key_budget=self.key_budget,
             here_budget=self.here_budget,
         )
