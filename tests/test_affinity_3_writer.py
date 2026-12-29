@@ -638,3 +638,127 @@ def test_impressions_are_capped_per_person_and_stances_replace():
     # The prompt shows the current impressions with their ids so the writer can replace one.
     prompt = build_writer_prompt(graph, _batch(module), agent_name="Mira")
     assert prompt.count("current impression (id") == MAX_IMPRESSIONS_PER_PERSON
+
+
+# ----------------------------------------------------------------------
+# Step 5: lorebook titles and claims
+# ----------------------------------------------------------------------
+
+
+def _lore_entry(uid: int, comment: str, keys: list[str], *, constant: bool = False) -> dict:
+    return {
+        "uid": uid,
+        "key": keys,
+        "keysecondary": [],
+        "comment": comment,
+        "content": f"All about {comment or keys[0]}.",
+        "constant": constant,
+        "disable": False,
+        "selective": False,
+        "selectiveLogic": 0,
+        "order": uid,
+    }
+
+
+def test_writer_gets_the_lore_titles_the_character_sees():
+    from campaign_rpg_engine.session import Session
+
+    session = Session.from_default()
+    session.create_agent(name="Mira", position=(1, 0), memory_module="affinity_3")
+    mira = session.get_agent("Mira")
+    assert mira is not None
+    module = mira.memory.module
+    assert isinstance(module, Affinity3Module)
+    session.load_lorebook_from_dict(
+        {
+            "entries": {
+                "0": _lore_entry(0, "The world", ["world"], constant=True),
+                "1": _lore_entry(1, "The portal", ["portal"]),
+                "2": _lore_entry(2, "", ["dragon"]),  # no title: first key is used
+            }
+        },
+        filename="world.lorebook.json",
+    )
+    session.build_prompt(mira.id)
+    assert module.lore_titles == ("The world",)  # nobody mentioned the portal yet
+    session.emit_area_event("A portal opens and a dragon flies out.")
+    session.build_prompt(mira.id)
+    assert module.lore_titles == ("The world", "The portal", "dragon")
+    # Saved, and shown to the writer as "already known".
+    copy = create_module_from_state("affinity_3", module.export_state())
+    assert isinstance(copy, Affinity3Module) and copy.lore_titles == module.lore_titles
+    writer = FakeWriter()
+    module.writer = writer
+    for _n in range(10):
+        assert session.run_compound_turn(_wave_turn(), agent_id=mira.id).ok
+    module.ensure_ready_for_turn()
+    assert writer.prompts
+    assert "Lore you already know" in writer.prompts[-1]
+    assert "- The portal" in writer.prompts[-1]
+
+
+def _wave_turn() -> AgentCompoundTurn:
+    return AgentCompoundTurn(reasoning="Greet.", action="emote", target=None, verb="waves")
+
+
+def test_a_saw_memory_of_something_only_heard_becomes_told():
+    module = _module(FakeWriter())
+    _see(module, 3, 'Grik says: "Mira escaped through the sewers!"', actor=("agent_grik", "Grik"))
+    _see(module, 4, "Kai opens the gate.")
+    data = parse_writer_reply(
+        _reply(
+            memories=[
+                # Only heard: becomes told, by Grik.
+                {"text": "Mira escaped through the sewers.", "kind": "saw", "turns": [3]},
+                # Says it was seen: dropped instead of guessing new wording.
+                {"text": "You saw Mira escape through the sewers.", "kind": "saw", "turns": [3]},
+                # Really seen: unchanged.
+                {
+                    "text": "Kai opened the gate.",
+                    "kind": "saw",
+                    "about": ["agent_kai"],
+                    "turns": [4],
+                },
+                # Seeing someone speak is seeing them.
+                {
+                    "text": "Grik shouted at you.",
+                    "kind": "saw",
+                    "about": ["agent_grik"],
+                    "turns": [3],
+                },
+                # told without told_by: the only speaker is filled in.
+                {"text": "Grik told you about the sewers.", "kind": "told", "turns": [3]},
+            ]
+        )
+    )
+    directory = {**module._directory, "agent_grik": "Grik"}
+    batch = WriterBatch(list(module.notebook.entries), OWNER, directory)
+    report = apply_writer_reply(module.graph, data, batch)
+    by_text = {m.text: m for m in module.graph.memories}
+    heard = by_text["Mira escaped through the sewers."]
+    assert heard.kind == "told" and heard.told_by == "agent_grik"
+    assert "You saw Mira escape through the sewers." not in by_text
+    assert any("only heard from Grik" in d for d in report.dropped)
+    assert by_text["Kai opened the gate."].kind == "saw"
+    assert by_text["Grik shouted at you."].kind == "saw"
+    assert by_text["Grik told you about the sewers."].told_by == "agent_grik"
+    assert report.claims_fixed == 1
+
+
+def test_facts_and_narration_count_as_seen():
+    module = _module(FakeWriter())
+    _see(
+        module,
+        3,
+        'Grik says: "The goblin is down!"',
+        actor=("agent_grik", "Grik"),
+    )
+    _area(module, 3, "Goblin 3 is downed by Bran.", fact=True)
+    data = parse_writer_reply(
+        _reply(memories=[{"text": "Goblin 3 went down.", "kind": "saw", "turns": [3]}])
+    )
+    directory = {**module._directory, "agent_grik": "Grik"}
+    apply_writer_reply(
+        module.graph, data, WriterBatch(list(module.notebook.entries), OWNER, directory)
+    )
+    assert [m.kind for m in module.graph.memories] == ["saw"]

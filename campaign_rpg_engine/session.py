@@ -595,6 +595,7 @@ class Session:
 
     def _build_prompt_messages(self, agent: Agent, area: Area):
         ctx = build_prompt_context(agent, area)
+        self._note_lore_titles(agent, area, ctx)
         return self.profile.build_prompt_messages(
             ctx,
             include_examples=self.include_examples,
@@ -610,6 +611,27 @@ class Session:
             lorebook_scan_config=self.lorebook_scan_config,
             passive_vision=ctx.passive_vision,
         )
+
+    def _note_lore_titles(self, agent: Agent, area: Area, ctx) -> None:
+        """Tell a memory module that wants them which lore entries this prompt shows."""
+        note = getattr(agent.memory.module, "note_lore_titles", None)
+        if note is None:
+            return
+        titles: list[str] = []
+        if self._lorebooks:
+            from campaign_rpg_engine.lorebook.matcher import build_scan_corpus, seen_lore_titles
+
+            corpus = build_scan_corpus(
+                agent=agent,
+                area=area,
+                memory_text=ctx.memory,
+                passive_vision=ctx.passive_vision,
+                scan_config=self.lorebook_scan_config,
+            )
+            titles = seen_lore_titles(
+                self._lorebooks, corpus, char_budget=self.lorebook_char_budget
+            )
+        note(titles)
 
     def _remember_turn_schema(self, prompt: str, agent: Agent, area: Area) -> None:
         """Stash the per-turn locked-verb schema for ``get_compound_turn(prompt)``."""

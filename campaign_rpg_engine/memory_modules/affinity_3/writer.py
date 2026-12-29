@@ -451,6 +451,81 @@ def _matches_turns(
     return bool(words & _content_words(cited))
 
 
+# Quoted speech: "...", “...”, «...», 「...」.
+_QUOTED = re.compile(r'"[^"]*"|“[^”]*”|«[^»]*»|「[^」]*」')
+_SAW_WORDING = re.compile(r"^\s*you\s+(saw|watched|witnessed|noticed|spotted)\b", re.IGNORECASE)
+
+
+def _split_speech(text: str) -> tuple[str, str]:
+    """(what is inside quotes, everything else)."""
+    quoted = " ".join(_QUOTED.findall(text))
+    return quoted, _QUOTED.sub(" ", text)
+
+
+def _speakers(batch: WriterBatch, turns: Sequence[int]) -> dict[str, str]:
+    """Other characters who said something (in quotes) on those turns: id -> name."""
+    wanted = set(turns)
+    out: dict[str, str] = {}
+    for entry in batch.entries:
+        event = entry.event
+        if entry.session_turn not in wanted or event is None or entry.source != "witnessed":
+            continue
+        if _split_speech(event.text)[0].strip():
+            out.setdefault(event.actor_id, event.actor_name)
+    return out
+
+
+def _heard_not_seen(
+    text: str, about: Sequence[str], turns: Sequence[int], batch: WriterBatch, dots: dict[str, Dot]
+) -> str | None:
+    """Speaker id when a ``saw`` memory is backed only by what someone *said*.
+
+    What someone says is a claim: "Goblin says: 'Mira escaped!'" is not seeing
+    Mira escape. Only checked when someone spoke on the cited turns and the
+    memory has checkable words. Narration, engine facts, and the non-quoted
+    part of witnessed lines count as seeing; your own thoughts and your own
+    words don't count either way.
+    """
+    words = _content_words(text)
+    if not words:
+        return None
+    wanted = set(turns)
+    spoken: dict[str, set[str]] = {}
+    speaker_words: set[str] = set()
+    seen_parts: list[str] = []
+    for entry in batch.entries:
+        if entry.session_turn not in wanted:
+            continue
+        if entry.record is not None:
+            seen_parts.append(_split_speech(entry.record.result)[1])
+            continue
+        event = entry.event
+        if event is None:
+            continue
+        if entry.source != "witnessed" or entry.fact:
+            seen_parts.append(event.text)
+            continue
+        quoted, rest = _split_speech(event.text)
+        seen_parts.append(rest)
+        if quoted.strip():
+            spoken.setdefault(event.actor_id, set()).update(_content_words(quoted))
+            speaker_words |= _content_words(event.actor_name)
+    if not spoken:
+        return None
+    seen_text = " ".join(seen_parts)
+    if words & (_content_words(seen_text) - speaker_words):
+        return None
+    seen_lower = seen_text.lower()
+    for dot_id in about:
+        dot = dots.get(dot_id)
+        if dot is None or dot_id in spoken:
+            continue
+        if any(n and n.lower() in seen_lower for n in (dot.name, *dot.aliases)):
+            return None
+    best = max(spoken, key=lambda sid: len(words & spoken[sid]))
+    return best if words & spoken[best] else None
+
+
 def _oldest_impression_over_cap(graph: Graph, about: list[str], replaced: set[str]) -> str | None:
     """Impressions are replaced, not stacked: once a person already has
     ``MAX_IMPRESSIONS_PER_PERSON`` current ones, a new one replaces the oldest."""
@@ -506,6 +581,8 @@ class ApplyReport:
     memories_added: int = 0
     relationships_added: int = 0
     stances_set: int = 0
+    claims_fixed: int = 0
+    """``saw`` memories turned into ``told`` ones (only heard, never seen)."""
     event_notes: int = 0
     merges: int = 0
     dropped: list[str] = field(default_factory=list)
@@ -648,7 +725,23 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
         if not _matches_turns(text, about, turns, batch, graph.dots()):
             report.dropped.append(f"memory {text!r}: nothing in turns {turns} matches")
             return
+        if kind == "saw":
+            speaker = _heard_not_seen(text, about, turns, batch, graph.dots())
+            if speaker is not None:
+                if _SAW_WORDING.match(text):
+                    report.dropped.append(
+                        f"memory {text!r}: only heard from {batch.directory.get(speaker, speaker)}"
+                        ", never seen"
+                    )
+                    return
+                kind = "told"
+                item = {**item, "told_by": speaker}
+                report.claims_fixed += 1
         told_by = resolve(item.get("told_by")) if kind == "told" else None
+        if kind == "told":
+            speakers = _speakers(batch, turns)
+            if told_by not in speakers and len(speakers) == 1:
+                told_by = resolve(next(iter(speakers)))
         replaces = _clean_str(item.get("replaces")) or None
         if replaces is not None:
             old = graph.get_memory(replaces)

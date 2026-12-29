@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import copy
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
@@ -99,6 +100,10 @@ def validate_writer_trigger_tokens(value: int) -> None:
         )
 
 
+MAX_LORE_TITLES = 40
+"""Lore titles kept for the writer (the rest are left out)."""
+
+
 @dataclass(frozen=True)
 class _WriterJob:
     generation: int
@@ -159,6 +164,7 @@ class Affinity3Module:
     _appearance: str = field(default="", repr=False)
     _present: tuple[str, ...] = field(default=(), repr=False)
     _directory: dict[str, str] = field(default_factory=dict, repr=False)
+    _lore_titles: tuple[str, ...] = field(default=(), repr=False)
     """People met: engine agent id -> name (never the owner)."""
     _generation: int = field(default=0, repr=False, compare=False)
     _writer_running: bool = field(default=False, repr=False, compare=False)
@@ -289,6 +295,7 @@ class Affinity3Module:
                         personality=self._personality,
                         appearance=self._appearance,
                         present=self._present,
+                        lore_titles=self._lore_titles,
                     )
                 write = self.writer or writer_mod.call_memory_writer
                 raw = write(prompt, turn_number=turn)
@@ -445,6 +452,21 @@ class Affinity3Module:
     def desk_pick(self) -> DeskPick | None:
         return self._pick
 
+    def note_lore_titles(self, titles: Iterable[str]) -> None:
+        """Titles of the lorebook entries this character currently sees.
+
+        The session calls this whenever it builds the character's prompt. The
+        writer is shown them so it records who told you about something instead
+        of restating the lore. Saved, so load and undo give the same writer prompt.
+        """
+        clean = tuple(dict.fromkeys(t.strip() for t in titles if t and t.strip()))
+        with self._state_lock:
+            self._lore_titles = clean[:MAX_LORE_TITLES]
+
+    @property
+    def lore_titles(self) -> tuple[str, ...]:
+        return self._lore_titles
+
     def render(self, ctx: MemoryRenderContext) -> str:
         return self.render_desk(present=self._present_ids(ctx))
 
@@ -542,6 +564,7 @@ class Affinity3Module:
                         "present": list(self._present),
                     },
                     "directory": dict(sorted(self._directory.items())),
+                    "lore_titles": list(self._lore_titles),
                     "total_turns": self._total_turns,
                     "recent_start": self._recent_start,
                     "notebook": self._notebook.export_state(),
@@ -578,6 +601,7 @@ class Affinity3Module:
             self._appearance = str(owner.get("appearance") or "")
             self._present = tuple(str(x) for x in owner.get("present") or ())
             self._directory = {str(k): str(v) for k, v in (data.get("directory") or {}).items()}
+            self._lore_titles = tuple(str(t) for t in data.get("lore_titles") or ())
             # A writer run still going belongs to the old state: its result is dropped.
             self._generation += 1
 

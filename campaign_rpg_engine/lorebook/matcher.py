@@ -141,3 +141,33 @@ def render_lorebook(
         return ""
     body = "\n\n".join(entry.content.strip() for entry in matched)
     return f"World info:\n{body}"
+
+
+def lore_entry_title(entry: LoreEntry) -> str:
+    """Short title for an entry: its comment (SillyTavern's title), else its first key."""
+    title = (entry.comment or "").strip()
+    if title:
+        return title
+    for key in entry.keys:
+        if key and key.strip():
+            return key.strip()
+    return ""
+
+
+def seen_lore_titles(
+    lorebooks: dict[str, Lorebook],
+    corpus: str,
+    *,
+    char_budget: int = DEFAULT_LOREBOOK_CHAR_BUDGET,
+) -> list[str]:
+    """Titles of the entries a prompt with *corpus* shows (constant first, then triggered)."""
+    titles: list[str] = []
+    for book_id in sorted(lorebooks):
+        constant, triggered = split_lorebook_entries(
+            lorebooks[book_id], corpus, char_budget=char_budget
+        )
+        for entry in (*constant, *triggered):
+            title = lore_entry_title(entry)
+            if title and title not in titles:
+                titles.append(title)
+    return titles
