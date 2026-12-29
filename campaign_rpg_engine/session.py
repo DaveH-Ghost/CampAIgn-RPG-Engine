@@ -225,6 +225,15 @@ class Session:
             raise RuntimeError(f"Agent {agent.id!r} has no area mapping")
         return self.areas[area_id]
 
+    def zones_for_agent(self, agent: Agent) -> tuple[str, ...]:
+        """Zones *agent* is in now: its area, then tagged objects under it."""
+        from campaign_rpg_engine.zones import zones_at
+
+        area_id = self.agent_area.get(agent.id)
+        if area_id is None or area_id not in self.areas:
+            return ()
+        return zones_at(self.areas[area_id], agent.position, area_id)
+
     def get_active_agent(self) -> Agent:
         agent = self.get_agent(self.active_agent_id)
         if agent is None:
@@ -480,6 +489,7 @@ class Session:
             agents=recipients,
             fact=fact,
             about=about_ids,
+            zones_for=self.zones_for_agent,
         )
 
         self._emit_event(
@@ -540,6 +550,7 @@ class Session:
                 agents=[agent],
                 fact=event.fact,
                 about=event.about,
+                zones_for=self.zones_for_agent,
             )
         self._emit_event(
             "agent_inactive_changed", agent=agent, inactive=False, caught_up=len(missed)

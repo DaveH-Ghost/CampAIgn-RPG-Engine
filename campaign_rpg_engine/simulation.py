@@ -323,6 +323,9 @@ def commit_turn_record(
     if session is not None:
         commit_area = session.get_area_for_agent(agent)
 
+    from campaign_rpg_engine.zones import area_id_of, zones_at
+
+    commit_area_id = area_id_of(session.areas, commit_area) if session is not None else None
     agent.memory.record_turn(
         record,
         agent_id=agent.id,
@@ -338,6 +341,7 @@ def commit_turn_record(
             if other.id != agent.id
         ),
         session_turn=session_turn,
+        zones=zones_at(commit_area, agent.position, commit_area_id),
     )
 
     witness_session = session_turn if session_turn is not None else record.turn_number
@@ -353,14 +357,16 @@ def commit_turn_record(
             session_turn=witness_session,
             steps=record.steps,
             departed_from=departure[1] if departure else agent.position,
+            area_id=departure[0] if departure else area_id_of(session.areas, area),
         )
-        broadcast_arrival(commit_area, agent, session_turn=witness_session)
+        broadcast_arrival(commit_area, agent, session_turn=witness_session, area_id=commit_area_id)
     else:
         broadcast_actor_turn(
             commit_area,
             agent,
             session_turn=witness_session,
             steps=record.steps,
+            area_id=commit_area_id,
         )
 
     agent.last_action = record.steps[-1].kind if record.steps else None

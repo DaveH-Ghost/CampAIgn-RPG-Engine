@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area
@@ -11,6 +11,7 @@ from campaign_rpg_engine.emote_phrasing import emote_target_phrase_for_witness, 
 from campaign_rpg_engine.memory_modules.base import WitnessedEvent
 from campaign_rpg_engine.perception import get_visible_look_target_ids
 from campaign_rpg_engine.turn_record import TurnStep
+from campaign_rpg_engine.zones import zones_at
 
 _PRIMARY_WITNESS_KINDS = frozenset({"move", "speak", "emote", "interact", "verb"})
 
@@ -73,6 +74,7 @@ def broadcast_actor_turn(
     session_turn: int,
     steps: list[TurnStep],
     departed_from: tuple[int, int] | None = None,
+    area_id: str | None = None,
 ) -> None:
     """
     Record the actor's observable actions in each observing agent's memory module.
@@ -90,6 +92,7 @@ def broadcast_actor_turn(
     witness_steps = observable_witness_steps(steps)
     if not witness_steps:
         return
+    actor_zones = zones_at(area, departed_from or actor.position, area_id)
 
     for observer in area.agents:
         if observer.inactive:
@@ -115,11 +118,19 @@ def broadcast_actor_turn(
                 fact=fact,
                 about=about,
             )
-            observer.memory.record_observation(event, observer_id=observer.id)
+            observer.memory.record_observation(
+                event,
+                observer_id=observer.id,
+                zones=zones_at(area, observer.position, area_id),
+                actor_zones=actor_zones,
+            )
 
 
-def broadcast_arrival(area: Area, actor: Agent, *, session_turn: int) -> None:
+def broadcast_arrival(
+    area: Area, actor: Agent, *, session_turn: int, area_id: str | None = None
+) -> None:
     """Tell those in *area* who can see *actor* that they just arrived."""
+    actor_zones = zones_at(area, actor.position, area_id)
     for observer in area.agents:
         if observer.inactive or not can_observe_agent(observer, actor, area):
             continue
@@ -132,6 +143,8 @@ def broadcast_arrival(area: Area, actor: Agent, *, session_turn: int) -> None:
                 actor_position=actor.position,
             ),
             observer_id=observer.id,
+            zones=zones_at(area, observer.position, area_id),
+            actor_zones=actor_zones,
         )
 
 
@@ -142,6 +155,7 @@ def broadcast_area_event(
     agents: list[Agent],
     fact: bool = False,
     about: Sequence[str] = (),
+    zones_for: Callable[[Agent], tuple[str, ...]] | None = None,
 ) -> None:
     """
     Record an area event in the given agents' memory modules.
@@ -149,6 +163,7 @@ def broadcast_area_event(
     Uses a pseudo-actor so area events are distinct from agent passive_result.
     *fact* marks an engine fact (this certainly happened); *about* lists the
     agent ids the event concerns. Memory modules that don't use them ignore them.
+    *zones_for* gives each agent's current zones (``campaign_rpg_engine.zones``).
     Inactive agents are skipped (they record nothing).
     """
     if not agents:
@@ -166,4 +181,8 @@ def broadcast_area_event(
     for agent in agents:
         if agent.inactive:
             continue
-        agent.memory.record_observation(event, observer_id=agent.id)
+        agent.memory.record_observation(
+            event,
+            observer_id=agent.id,
+            zones=zones_for(agent) if zones_for is not None else (),
+        )

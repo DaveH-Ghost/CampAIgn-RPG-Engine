@@ -223,7 +223,7 @@ class Affinity3Module:
             session_turn = ctx.session_turn
             if session_turn is None:
                 session_turn = self._notebook.last_session_turn
-            self._notebook.append_turn(record, session_turn)
+            self._notebook.append_turn(record, session_turn, zones=ctx.zones)
             self._total_turns += 1
             self._turns_since_attempt += 1
             self._refresh_recent_start()
@@ -241,7 +241,7 @@ class Affinity3Module:
 
         with self._state_lock:
             self._owner_id = self._owner_id or ctx.observer_id
-            self._notebook.append_event(event)
+            self._notebook.append_event(event, zones=ctx.zones, actor_zones=ctx.actor_zones)
             self._refresh_recent_start()
             if event.actor_id != AREA_EVENT_ACTOR_ID:
                 self._meet(event.actor_id, event.actor_name)

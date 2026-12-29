@@ -109,6 +109,8 @@ class GraphMemory:
     """For ``knows``: the older impression this one replaces."""
     covers: tuple[str, ...] = ()
     """Older small memories this one sums up (they are kept, marked covered)."""
+    zones: tuple[str, ...] = ()
+    """Zones of the turns it came from (set by code after filing, never by the writer)."""
 
 
 @dataclass(frozen=True)
@@ -429,6 +431,7 @@ class Graph:
         replaces: str | None = None,
         covers: tuple[str, ...] | list[str] = (),
         memory_id: str | None = None,
+        zones: tuple[str, ...] | list[str] = (),
     ) -> GraphMemory:
         """File one memory. Importance and change are clamped; links must be known dots.
 
@@ -481,6 +484,7 @@ class Graph:
             change=clamp_change(change) if (kind == "feels" and change is not None) else None,
             replaces=replaces,
             covers=cover_ids,
+            zones=tuple(dict.fromkeys(str(z) for z in zones)),
         )
         self._memory_index[memory.id] = len(self._memories)
         self._memories.append(memory)
@@ -528,6 +532,7 @@ class Graph:
                 change=old.change if change is None else change,
                 replaces=old.replaces,
                 covers=old.covers,
+                zones=old.zones,
             )
         except ValueError:
             self._removals.pop()
@@ -683,6 +688,8 @@ def _memory_to_dict(memory: GraphMemory) -> dict[str, Any]:
         data["replaces"] = memory.replaces
     if memory.covers:
         data["covers"] = list(memory.covers)
+    if memory.zones:
+        data["zones"] = list(memory.zones)
     return data
 
 
@@ -702,4 +709,5 @@ def _memory_from_dict(data: dict[str, Any]) -> GraphMemory:
         change=None if change is None else clamp_change(int(change)),
         replaces=None if replaces is None else str(replaces),
         covers=tuple(str(c) for c in data.get("covers") or ()),
+        zones=tuple(str(z) for z in data.get("zones") or ()),
     )

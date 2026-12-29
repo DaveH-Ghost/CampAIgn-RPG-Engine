@@ -150,6 +150,16 @@ class WriterBatch:
     def agent_ids(self) -> set[str]:
         return self.agent_ids_for_turns(self.turns)
 
+    def zones_for_turns(self, turns: Iterable[int]) -> tuple[str, ...]:
+        """Zones (owner's, then actors') of the entries on those turns, in order."""
+        wanted = set(turns)
+        zones: dict[str, None] = {}
+        for entry in self.entries:
+            if entry.session_turn in wanted:
+                zones.update(dict.fromkeys(entry.zones))
+                zones.update(dict.fromkeys(entry.actor_zones))
+        return tuple(zones)
+
 
 def split_entries(
     entries: Sequence[NotebookEntry], max_tokens: int, cost: Callable[[str], int]
@@ -917,6 +927,7 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             change=change,
             replaces=replaces,
             covers=[m.id for m in covered],
+            zones=batch.zones_for_turns(turns),
         )
         if replaces is not None:
             replaced.add(replaces)
@@ -983,6 +994,7 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
                 importance=_importance(item.get("importance")),
                 created_turn=turn,
                 change=change,
+                zones=batch.zones_for_turns(turns),
             )
             report.relationships_added += 1
         stance = _clean_str(item.get("stance"))

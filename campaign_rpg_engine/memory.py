@@ -94,6 +94,7 @@ class Memory:
         appearance: str = "",
         other_agents: tuple[tuple[str, str], ...] = (),
         session_turn: int | None = None,
+        zones: tuple[str, ...] = (),
     ) -> None:
         self._module.record_turn(
             record,
@@ -106,13 +107,23 @@ class Memory:
                 appearance=appearance,
                 other_agents=other_agents,
                 session_turn=session_turn,
+                zones=tuple(zones),
             ),
         )
 
-    def record_observation(self, event: WitnessedEvent, *, observer_id: str) -> None:
+    def record_observation(
+        self,
+        event: WitnessedEvent,
+        *,
+        observer_id: str,
+        zones: tuple[str, ...] = (),
+        actor_zones: tuple[str, ...] = (),
+    ) -> None:
         self._module.record_observation(
             event,
-            MemoryObserveContext(observer_id=observer_id),
+            MemoryObserveContext(
+                observer_id=observer_id, zones=tuple(zones), actor_zones=tuple(actor_zones)
+            ),
         )
 
     def add_turn(self, record: TurnRecord, *, agent_id: str = "") -> None:

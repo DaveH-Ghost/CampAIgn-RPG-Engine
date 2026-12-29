@@ -44,11 +44,17 @@ class MemoryRecordContext:
 
     ``None`` when the caller doesn't know it (direct ``Memory.record_turn`` calls)."""
     session_turn: int | None = None
+    """Zones the owner is in at record time (``campaign_rpg_engine.zones``)."""
+    zones: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class MemoryObserveContext:
     observer_id: str
+    """Zones the observer is in when it happens (``campaign_rpg_engine.zones``)."""
+    zones: tuple[str, ...] = ()
+    """Zones the actor is in (empty for area events)."""
+    actor_zones: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

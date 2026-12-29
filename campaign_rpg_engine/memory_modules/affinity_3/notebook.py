@@ -36,6 +36,10 @@ class NotebookEntry:
     """The own turn (``source == "own_turn"``)."""
     event: WitnessedEvent | None = None
     """The witnessed action or area event (other sources)."""
+    zones: tuple[str, ...] = ()
+    """Zones the owner was in at the time (``campaign_rpg_engine.zones``)."""
+    actor_zones: tuple[str, ...] = ()
+    """Zones the actor of a witnessed line was in (empty otherwise)."""
 
     @property
     def fact(self) -> bool:
@@ -82,24 +86,35 @@ class Notebook:
     def last_session_turn(self) -> int:
         return self._entries[-1].session_turn if self._entries else 0
 
-    def append_turn(self, record: TurnRecord, session_turn: int) -> NotebookEntry:
+    def append_turn(
+        self, record: TurnRecord, session_turn: int, *, zones: tuple[str, ...] = ()
+    ) -> NotebookEntry:
         # Copy: TurnRecord is mutable and the caller keeps its own reference.
         entry = NotebookEntry(
             index=len(self._entries),
             session_turn=int(session_turn),
             source="own_turn",
             record=copy.deepcopy(record),
+            zones=tuple(zones),
         )
         self._entries.append(entry)
         return entry
 
-    def append_event(self, event: WitnessedEvent) -> NotebookEntry:
+    def append_event(
+        self,
+        event: WitnessedEvent,
+        *,
+        zones: tuple[str, ...] = (),
+        actor_zones: tuple[str, ...] = (),
+    ) -> NotebookEntry:
         source: EntrySource = "area_event" if event.actor_id == AREA_EVENT_ACTOR_ID else "witnessed"
         entry = NotebookEntry(
             index=len(self._entries),
             session_turn=int(event.session_turn),
             source=source,
             event=event,
+            zones=tuple(zones),
+            actor_zones=tuple(actor_zones) if source == "witnessed" else (),
         )
         self._entries.append(entry)
         return entry
@@ -112,6 +127,10 @@ class Notebook:
                 item["record"] = serialize_turn_record(entry.record)
             if entry.event is not None:
                 item["event"] = serialize_witnessed_event(entry.event)
+            if entry.zones:
+                item["zones"] = list(entry.zones)
+            if entry.actor_zones:
+                item["actor_zones"] = list(entry.actor_zones)
             items.append(item)
         return items
 
@@ -131,6 +150,8 @@ class Notebook:
                     source=source,  # type: ignore[arg-type]
                     record=deserialize_turn_record(record) if record is not None else None,
                     event=deserialize_witnessed_event(event) if event is not None else None,
+                    zones=tuple(str(z) for z in item.get("zones") or ()),
+                    actor_zones=tuple(str(z) for z in item.get("actor_zones") or ()),
                 )
             )
         return notebook
