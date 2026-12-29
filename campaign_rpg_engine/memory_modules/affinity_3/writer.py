@@ -35,9 +35,10 @@ MemoryWriter = Callable[..., str]
 """``writer(prompt, *, turn_number) -> raw reply text``."""
 
 DEFAULT_IMPORTANCE = 4
-PILE_AT = 8
-"""A dot with this many small active memories gets its pile shown for summing up."""
-MAX_PILES_SHOWN = 2
+PILE_AT = 5
+"""A dot with this many small active memories gets its pile shown for summing up
+(was 8: in long chatter piles rarely got that big before new turns came in)."""
+MAX_PILES_SHOWN = 3
 """Piles shown per writer call (keeps the prompt small)."""
 MAX_PILE_SHOWN = 12
 """Memories shown per pile."""
@@ -52,6 +53,16 @@ MAX_NEW_MEMORIES = 5
 cover a pile don't count."""
 MIN_IMPORTANCE = 3
 """Memories rated under this (small talk, moving around) aren't filed."""
+MIN_IMPORTANCE_BY_KIND = {"did": 4, "saw": 4}
+"""Higher floors for some kinds: an ordinary thing you did or saw ("you knelt and
+tapped the floor") stays in the notebook and recent turns but isn't filed. Who
+claimed what (told) and small feelings keep the general floor."""
+
+
+def _min_importance(item: dict[str, Any]) -> int:
+    return MIN_IMPORTANCE_BY_KIND.get(str(item.get("kind") or "").strip().lower(), MIN_IMPORTANCE)
+
+
 MAX_IMPRESSIONS_PER_PERSON = 3
 """Current impressions kept per person; a new one past this replaces the oldest."""
 MAX_RECENT_MEMORIES_SHOWN = 15
@@ -915,7 +926,7 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
     # Items without text are dropped by the normal checks and take no place.
     plain = [i for i in items if not _str_list(i.get("covers")) and _clean_str(i.get("text"))]
     ranked = sorted(
-        (i for i in plain if _importance(i.get("importance")) >= MIN_IMPORTANCE),
+        (i for i in plain if _importance(i.get("importance")) >= _min_importance(i)),
         key=lambda i: -_importance(i.get("importance")),
     )
     kept_plain = {id(i) for i in ranked[:MAX_NEW_MEMORIES]}
@@ -924,7 +935,7 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             text = _clean_str(item.get("text"))
             why = (
                 "too small to keep"
-                if _importance(item.get("importance")) < MIN_IMPORTANCE
+                if _importance(item.get("importance")) < _min_importance(item)
                 else f"over the limit of {MAX_NEW_MEMORIES} new memories"
             )
             report.dropped.append(f"memory {text!r}: {why}")

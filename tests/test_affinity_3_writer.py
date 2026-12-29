@@ -952,3 +952,51 @@ def test_feelings_name_the_person_and_show_once():
     # Shown once, as a reason on Kai's line, not again as its own line.
     assert desk.count("Kai praised your bread as the best in town") == 1
     assert "- Kai praised your bread" not in desk
+
+
+def test_ordinary_did_and_saw_need_importance_4():
+    module = _module(FakeWriter())
+    for turn in range(1, 5):
+        _see(module, turn, f'Kai says: "Line {turn}."')
+    memories = [
+        {
+            "text": "You tapped the floor and heard nothing.",
+            "kind": "did",
+            "turns": [1],
+            "importance": 3,
+        },
+        {"text": "Kai paced by the door.", "kind": "saw", "turns": [2], "importance": 3},
+        {
+            "text": "Kai said the key is under the mat.",
+            "kind": "told",
+            "turns": [3],
+            "importance": 3,
+        },
+        {"text": "You lent Kai your knife.", "kind": "did", "turns": [4], "importance": 4},
+    ]
+    report = apply_writer_reply(
+        module.graph, parse_writer_reply(_reply(memories=memories)), _batch(module)
+    )
+    kept = {m.text for m in module.graph.memories}
+    assert kept == {"Kai said the key is under the mat.", "You lent Kai your knife."}
+    assert sum("too small" in d for d in report.dropped) == 2
+
+
+def test_a_pile_of_five_is_shown_for_summing_up():
+    from campaign_rpg_engine.memory_modules.affinity_3.writer import PILE_AT
+
+    module = _module(FakeWriter())
+    graph = module.graph
+    graph.add_dot("character", "Kai", dot_id="agent_kai", turn=0)
+    for t in range(1, PILE_AT + 1):
+        graph.add_memory(
+            f"Kai searched the wall ({t}).",
+            "saw",
+            about=["agent_kai"],
+            turns=[t],
+            importance=4,
+            created_turn=t,
+        )
+    _see(module, 6, 'Kai says: "Again."')
+    prompt = build_writer_prompt(graph, _batch(module), agent_name="Mira")
+    assert PILE_AT == 5 and "Piles to sum up (small" in prompt
