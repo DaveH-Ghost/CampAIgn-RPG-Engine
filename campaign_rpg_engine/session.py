@@ -234,6 +234,15 @@ class Session:
             return ()
         return zones_at(self.areas[area_id], agent.position, area_id)
 
+    def tags_near_agent(self, agent: Agent) -> tuple[str, ...]:
+        """Every tag in *agent*'s area (area, objects, agents), sorted."""
+        from campaign_rpg_engine.zones import area_tags
+
+        area_id = self.agent_area.get(agent.id)
+        if area_id is None or area_id not in self.areas:
+            return ()
+        return area_tags(self.areas[area_id])
+
     def get_active_agent(self) -> Agent:
         agent = self.get_agent(self.active_agent_id)
         if agent is None:
@@ -490,6 +499,7 @@ class Session:
             fact=fact,
             about=about_ids,
             zones_for=self.zones_for_agent,
+            tags_for=self.tags_near_agent,
         )
 
         self._emit_event(
@@ -551,6 +561,7 @@ class Session:
                 fact=event.fact,
                 about=event.about,
                 zones_for=self.zones_for_agent,
+                tags_for=self.tags_near_agent,
             )
         self._emit_event(
             "agent_inactive_changed", agent=agent, inactive=False, caught_up=len(missed)

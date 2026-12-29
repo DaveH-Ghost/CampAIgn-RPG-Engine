@@ -25,6 +25,9 @@ class WitnessedEvent:
     fact: bool = False
     """Agent ids this event is about (optional; empty when not given)."""
     about: tuple[str, ...] = ()
+    """Turn step kind it came from ("speak", "move", "interact", ...); empty for
+    area events and when unknown."""
+    kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,8 @@ class MemoryObserveContext:
     zones: tuple[str, ...] = ()
     """Zones the actor is in (empty for area events)."""
     actor_zones: tuple[str, ...] = ()
+    """Tags in the area where it happened (area, objects, agents), sorted."""
+    nearby_tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

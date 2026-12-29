@@ -24,6 +24,7 @@ from __future__ import annotations
 import copy
 import threading
 from collections.abc import Iterable
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
@@ -42,6 +43,13 @@ from campaign_rpg_engine.memory_modules.affinity_3.desk import (
     render_pick_sections,
 )
 from campaign_rpg_engine.memory_modules.affinity_3.graph import Graph
+from campaign_rpg_engine.memory_modules.affinity_3.line_reader import (
+    READ_WAIT_SECONDS,
+    SHARED_READER,
+    LineReaderFn,
+    LineReading,
+    offered_tags,
+)
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
 from campaign_rpg_engine.memory_modules.affinity_3.vectors import Embedder, MemoryIndex, pack
 from campaign_rpg_engine.memory_modules.affinity_3.visits import Visit, ZoneInfo, build_visits
@@ -171,6 +179,9 @@ class Affinity3Module:
     """Run the writer on a background thread when concurrent LLM calls are on."""
     writer: MemoryWriter | None = field(default=None, repr=False, compare=False)
     """``writer(prompt, *, turn_number) -> reply``; None means the real AI call."""
+    reader: LineReaderFn | None = field(default=None, repr=False, compare=False)
+    """``reader(prompt, *, turn_number) -> reply`` for the line reader; None means
+    the real AI call."""
     embedder: Embedder | None = field(default=None, repr=False, compare=False)
     """``embedder(texts) -> (model, vectors) | None``; None means the provider's
     embedding model (``*_EMBED_MODEL``)."""
@@ -197,6 +208,13 @@ class Affinity3Module:
     _appearance: str = field(default="", repr=False)
     _present: tuple[str, ...] = field(default=(), repr=False)
     _directory: dict[str, str] = field(default_factory=dict, repr=False)
+    _readings: dict[int, LineReading] = field(default_factory=dict, repr=False)
+    """Notebook index -> what the line reader found (only lines that ask to recall; saved)."""
+    _pending_reads: list[Future] = field(default_factory=list, repr=False, compare=False)
+    _deferred_reads: list[tuple[int, WitnessedEvent, tuple[str, ...]]] = field(
+        default_factory=list, repr=False, compare=False
+    )
+    """Lines heard while background calls are off: read before this character's turn."""
     _zones: dict[str, ZoneInfo] = field(default_factory=dict, repr=False)
     """Zones seen (own or an actor's): zone id -> latest name and tags (saved)."""
     _lore_titles: tuple[str, ...] = field(default=(), repr=False)
@@ -245,14 +263,72 @@ class Affinity3Module:
 
         with self._state_lock:
             self._owner_id = self._owner_id or ctx.observer_id
-            self._notebook.append_event(event, zones=ctx.zones, actor_zones=ctx.actor_zones)
+            entry = self._notebook.append_event(event, zones=ctx.zones, actor_zones=ctx.actor_zones)
             self._note_zones(ctx.zones + ctx.actor_zones)
+            if _wants_reading(event):
+                self._request_reading(entry.index, event, ctx.nearby_tags)
             self._refresh_recent_start()
             if event.actor_id != AREA_EVENT_ACTOR_ID:
                 self._meet(event.actor_id, event.actor_name)
         # With concurrent calls off, a pile from watching others waits for this
         # character's own turn (ensure_ready_for_turn) instead of blocking theirs.
         self._maybe_run_writer(sync_allowed=False)
+
+    def _request_reading(self, index: int, event: WitnessedEvent, tags: tuple[str, ...]) -> None:
+        """Ask the shared line reader about this line; the label lands in
+        ``_readings`` when it's done. In the background when allowed; otherwise
+        it waits for this character's own turn, so nobody else's turn is held up."""
+        from campaign_rpg_engine.llm.client import concurrent_llm_calls_enabled
+
+        background = concurrent_llm_calls_enabled()
+        if not background:
+            self._deferred_reads.append((index, event, tags))
+            return
+        self._start_reading(index, event, tags, background=True)
+
+    def _start_reading(
+        self, index: int, event: WitnessedEvent, tags: tuple[str, ...], *, background: bool
+    ) -> None:
+        generation = self._generation
+        future = SHARED_READER.read(
+            event.text,
+            offered_tags(tags),
+            reader=self.reader,
+            turn=event.session_turn,
+            background=background,
+        )
+
+        def land(done: Future) -> None:
+            reading = done.result() if not done.cancelled() else None
+            with self._state_lock:
+                if reading is not None and self._generation == generation:
+                    self._readings[index] = reading
+
+        future.add_done_callback(land)
+        if not future.done():
+            self._pending_reads.append(future)
+
+    def reading_for(self, index: int) -> LineReading | None:
+        """What the line reader found in notebook entry *index* (None: not a recall line)."""
+        with self._state_lock:
+            return self._readings.get(index)
+
+    def _wait_for_reads(self) -> None:
+        """Wait (up to ``READ_WAIT_SECONDS``) for line readings still running."""
+        import time
+
+        with self._state_lock:
+            deferred, self._deferred_reads = self._deferred_reads, []
+        for index, event, tags in deferred:
+            self._start_reading(index, event, tags, background=False)
+        with self._state_lock:
+            pending, self._pending_reads = self._pending_reads, []
+        deadline = time.monotonic() + READ_WAIT_SECONDS
+        for future in pending:
+            try:
+                future.result(timeout=max(0.0, deadline - time.monotonic()))
+            except Exception:  # noqa: BLE001 - a slow or failed read just means no label
+                pass
 
     def _note_zones(self, zones: tuple[str, ...]) -> None:
         """Remember each zone's latest name and tags (zones carry them when given
@@ -535,11 +611,13 @@ class Affinity3Module:
 
         Never raises: if the writer fails, the notes stay unfiled and the turn goes on.
         """
+        self._wait_for_reads()
         self._wait_for_writer()
         self._maybe_run_writer(sync_allowed=True, force_sync=True)
 
     def flush_for_save(self) -> None:
-        """Wait for an in-flight writer run (no new run, no retry)."""
+        """Wait for an in-flight writer run (no new run, no retry) and line readings."""
+        self._wait_for_reads()
         self._wait_for_writer()
 
     @property
@@ -1025,6 +1103,9 @@ class Affinity3Module:
                     },
                     "directory": dict(sorted(self._directory.items())),
                     "zones": {z: info.export_state() for z, info in sorted(self._zones.items())},
+                    "readings": {
+                        str(i): r.export_state() for i, r in sorted(self._readings.items())
+                    },
                     "lore_titles": list(self._lore_titles),
                     "total_turns": self._total_turns,
                     "recent_start": self._recent_start,
@@ -1066,12 +1147,30 @@ class Affinity3Module:
             self._appearance = str(owner.get("appearance") or "")
             self._present = tuple(str(x) for x in owner.get("present") or ())
             self._directory = {str(k): str(v) for k, v in (data.get("directory") or {}).items()}
+            self._readings = {
+                int(i): LineReading.from_state(r)
+                for i, r in (data.get("readings") or {}).items()
+                if int(i) < len(notebook)
+            }
+            self._pending_reads = []
+            self._deferred_reads = []
             self._zones = {
                 str(z): ZoneInfo.from_state(info) for z, info in (data.get("zones") or {}).items()
             }
             self._lore_titles = tuple(str(t) for t in data.get("lore_titles") or ())
             # A writer run still going belongs to the old state: its result is dropped.
             self._generation += 1
+
+
+def _wants_reading(event: WitnessedEvent) -> bool:
+    """Spoken lines and GM narration get read; engine facts and other actions don't."""
+    from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID
+
+    if not event.text.strip():
+        return False
+    if event.actor_id == AREA_EVENT_ACTOR_ID:
+        return not event.fact
+    return event.kind == "speak"
 
 
 __all__ = [

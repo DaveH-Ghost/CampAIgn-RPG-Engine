@@ -59,6 +59,16 @@ def zones_at(
     return tuple(zones)
 
 
+def area_tags(area: Area) -> tuple[str, ...]:
+    """Every tag in *area*: its own, its objects' and its agents', sorted."""
+    tags: set[str] = set(area.tags)
+    for obj in area.get_objects():
+        tags.update(obj.tags)
+    for agent in area.agents:
+        tags.update(agent.tags)
+    return tuple(sorted(tags))
+
+
 def area_id_of(areas: dict[str, Area], area: Area) -> str | None:
     """The id *area* is stored under in *areas* (None when it isn't there)."""
     for area_id, candidate in areas.items():

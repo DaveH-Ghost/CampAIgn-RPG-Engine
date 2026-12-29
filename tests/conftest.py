@@ -34,6 +34,16 @@ def _no_ai_memory_writer():
 
 
 @pytest.fixture(autouse=True, scope="session")
+def _no_ai_line_reader():
+    """Affinity 3's line reader never calls a real AI in tests (no line asks to recall)."""
+    from campaign_rpg_engine.memory_modules.affinity_3 import line_reader
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(line_reader, "call_line_reader", lambda prompt, *, turn_number=0: "{}")
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
 def _no_real_embeddings():
     """Affinity 3's memory search never calls a real embedding model in tests
     (search stays off unless a test passes its own embedder)."""

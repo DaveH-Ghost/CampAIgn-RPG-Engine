@@ -74,6 +74,8 @@ def serialize_witnessed_event(event: WitnessedEvent) -> dict[str, Any]:
         data["fact"] = True
     if event.about:
         data["about"] = list(event.about)
+    if event.kind:
+        data["kind"] = event.kind
     return data
 
 
@@ -87,6 +89,7 @@ def deserialize_witnessed_event(data: dict[str, Any]) -> WitnessedEvent:
         actor_position=(int(pos[0]), int(pos[1])),
         fact=bool(data.get("fact", False)),
         about=tuple(str(item) for item in data.get("about") or ()),
+        kind=str(data.get("kind") or ""),
     )
 
 

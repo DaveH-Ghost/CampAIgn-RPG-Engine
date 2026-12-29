@@ -11,7 +11,7 @@ from campaign_rpg_engine.emote_phrasing import emote_target_phrase_for_witness, 
 from campaign_rpg_engine.memory_modules.base import WitnessedEvent
 from campaign_rpg_engine.perception import get_visible_look_target_ids
 from campaign_rpg_engine.turn_record import TurnStep
-from campaign_rpg_engine.zones import zones_at
+from campaign_rpg_engine.zones import area_tags, zones_at
 
 _PRIMARY_WITNESS_KINDS = frozenset({"move", "speak", "emote", "interact", "verb"})
 
@@ -93,6 +93,7 @@ def broadcast_actor_turn(
     if not witness_steps:
         return
     actor_zones = zones_at(area, departed_from or actor.position, area_id)
+    tags = area_tags(area)
 
     for observer in area.agents:
         if observer.inactive:
@@ -117,12 +118,14 @@ def broadcast_actor_turn(
                 actor_position=departed_from or actor.position,
                 fact=fact,
                 about=about,
+                kind=step.kind,
             )
             observer.memory.record_observation(
                 event,
                 observer_id=observer.id,
                 zones=zones_at(area, observer.position, area_id),
                 actor_zones=actor_zones,
+                nearby_tags=tags,
             )
 
 
@@ -156,6 +159,7 @@ def broadcast_area_event(
     fact: bool = False,
     about: Sequence[str] = (),
     zones_for: Callable[[Agent], tuple[str, ...]] | None = None,
+    tags_for: Callable[[Agent], tuple[str, ...]] | None = None,
 ) -> None:
     """
     Record an area event in the given agents' memory modules.
@@ -163,7 +167,8 @@ def broadcast_area_event(
     Uses a pseudo-actor so area events are distinct from agent passive_result.
     *fact* marks an engine fact (this certainly happened); *about* lists the
     agent ids the event concerns. Memory modules that don't use them ignore them.
-    *zones_for* gives each agent's current zones (``campaign_rpg_engine.zones``).
+    *zones_for* gives each agent's current zones (``campaign_rpg_engine.zones``)
+    and *tags_for* the tags in its area.
     Inactive agents are skipped (they record nothing).
     """
     if not agents:
@@ -185,4 +190,5 @@ def broadcast_area_event(
             event,
             observer_id=agent.id,
             zones=zones_for(agent) if zones_for is not None else (),
+            nearby_tags=tags_for(agent) if tags_for is not None else (),
         )

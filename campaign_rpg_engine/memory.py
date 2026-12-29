@@ -118,11 +118,15 @@ class Memory:
         observer_id: str,
         zones: tuple[str, ...] = (),
         actor_zones: tuple[str, ...] = (),
+        nearby_tags: tuple[str, ...] = (),
     ) -> None:
         self._module.record_observation(
             event,
             MemoryObserveContext(
-                observer_id=observer_id, zones=tuple(zones), actor_zones=tuple(actor_zones)
+                observer_id=observer_id,
+                zones=tuple(zones),
+                actor_zones=tuple(actor_zones),
+                nearby_tags=tuple(nearby_tags),
             ),
         )
 
