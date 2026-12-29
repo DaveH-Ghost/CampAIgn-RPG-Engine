@@ -42,6 +42,16 @@ FEATHERLESS_BASE_URL = "https://api.featherless.ai/v1"
 DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4-flash"
 DEFAULT_FEATHERLESS_MODEL = "deepseek-ai/DeepSeek-V4-Flash"
 
+# Embedding models (memory search). One per provider, using that provider's key.
+# Only OpenRouter has a tested default; on other providers memory search stays
+# off (keyword fallback) until the matching *_EMBED_MODEL is set.
+DEFAULT_OPENROUTER_EMBED_MODEL = "qwen/qwen3-embedding-8b"
+EMBED_MODEL_ENV = {
+    "openrouter": "OPENROUTER_EMBED_MODEL",
+    "featherless": "FEATHERLESS_EMBED_MODEL",
+    "local": "LOCAL_EMBED_MODEL",
+}
+
 # Local OpenAI-compatible servers (Ollama, LM Studio, llama.cpp, vLLM, ...).
 DEFAULT_LOCAL_LLM_BASE_URL = "http://localhost:11434/v1"
 # Ollama ignores the key, but the OpenAI SDK requires a non-empty api_key.
@@ -293,6 +303,47 @@ def resolve_llm_model(explicit: str | None = None) -> str:
             )
         return model
     return os.getenv("OPENROUTER_MODEL", "").strip() or DEFAULT_OPENROUTER_MODEL
+
+
+def resolve_embed_model() -> str | None:
+    """Embedding model for the active provider, or ``None`` when there is none.
+
+    ``OPENROUTER_EMBED_MODEL`` (default ``qwen/qwen3-embedding-8b``),
+    ``FEATHERLESS_EMBED_MODEL`` or ``LOCAL_EMBED_MODEL`` (no default; the local
+    one uses ``LOCAL_LLM_BASE_URL``). ``None`` means memory search falls back
+    to keyword matching.
+    """
+    provider = get_llm_provider()
+    model = os.getenv(EMBED_MODEL_ENV[provider], "").strip()
+    if model:
+        return model
+    if provider == PROVIDER_OPENROUTER:
+        return DEFAULT_OPENROUTER_EMBED_MODEL
+    return None
+
+
+def get_embeddings(texts: list[str]) -> list[list[float]] | None:
+    """Embedding vectors for *texts* from the active provider, in order.
+
+    Returns ``None`` when no embedding model is set for the provider. Errors
+    from the provider (no key, network, unknown model) are raised to the caller.
+    """
+    model = resolve_embed_model()
+    if model is None:
+        return None
+    if not texts:
+        return []
+    try:
+        response = get_llm_client().embeddings.create(model=model, input=list(texts))
+    except Exception as exc:  # noqa: BLE001 - reclassify timeouts / concurrency like chat calls
+        _reraise_classified_api_error(exc)
+        raise
+    rows = sorted(response.data, key=lambda row: row.index)
+    if len(rows) != len(texts):
+        raise RuntimeError(
+            f"Embedding provider returned {len(rows)} vectors for {len(texts)} texts."
+        )
+    return [list(row.embedding) for row in rows]
 
 
 def get_local_llm_base_url() -> str:
@@ -558,8 +609,9 @@ def build_reasoning_extra_body() -> dict | None:
 # the same provider while it stays up, so that provider's prompt cache is reused.
 # Without it OpenRouter keys stickiness on the first system + first user message,
 # and the user message (memory, vision) changes every turn, so it never sticks.
-# This does not filter providers or turn off fallbacks (``provider.order`` would
-# also disable stickiness, so it is never sent). One id per process by default;
+# This does not filter providers or turn off fallbacks. ``provider.order``
+# disables stickiness, so it is sent only when the user sets OPENROUTER_PROVIDER
+# (their chosen provider then gets every turn first, so its cache is reused). One id per process by default;
 # hosts may call ``set_llm_session_id`` (e.g. per game) or pass "" to send none.
 OPENROUTER_SESSION_HEADER = "x-session-id"
 _OPENROUTER_SESSION_ID_MAX = 256
@@ -593,10 +645,34 @@ def build_openrouter_session_headers() -> dict | None:
     return {OPENROUTER_SESSION_HEADER: session_id}
 
 
+# Optional preferred OpenRouter provider(s), e.g. OPENROUTER_PROVIDER=parasail or
+# "parasail,deepinfra". Empty (default): nothing is sent and OpenRouter picks as
+# usual (with sticky routing). When set, those providers are tried first, in
+# order, and fallbacks to every other provider stay on, so nothing is filtered
+# and a provider outage never breaks the game. The user's choice only.
+OPENROUTER_PROVIDER_ENV = "OPENROUTER_PROVIDER"
+
+
+def get_openrouter_provider_order() -> list[str]:
+    """Provider slugs from ``OPENROUTER_PROVIDER`` (comma-separated), or []."""
+    raw = os.getenv(OPENROUTER_PROVIDER_ENV, "")
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def build_provider_extra_body() -> dict | None:
+    """``extra_body`` preferring the chosen OpenRouter provider(s), or None."""
+    if get_llm_provider() != PROVIDER_OPENROUTER:
+        return None
+    order = get_openrouter_provider_order()
+    if not order:
+        return None
+    return {"provider": {"order": order, "allow_fallbacks": True}}
+
+
 def _openrouter_request_kwargs() -> dict:
     kwargs: dict = {}
-    extra = build_reasoning_extra_body()
-    if extra is not None:
+    extra = {**(build_reasoning_extra_body() or {}), **(build_provider_extra_body() or {})}
+    if extra:
         kwargs["extra_body"] = extra
     headers = build_openrouter_session_headers()
     if headers is not None:
