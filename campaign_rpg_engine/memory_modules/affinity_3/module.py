@@ -60,7 +60,12 @@ from campaign_rpg_engine.memory_modules.affinity_3.lookup import (
 )
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
 from campaign_rpg_engine.memory_modules.affinity_3.vectors import Embedder, MemoryIndex, pack
-from campaign_rpg_engine.memory_modules.affinity_3.visits import Visit, ZoneInfo, build_visits
+from campaign_rpg_engine.memory_modules.affinity_3.visits import (
+    Visit,
+    ZoneInfo,
+    build_visits,
+    people_in_visit,
+)
 from campaign_rpg_engine.memory_modules.affinity_3.writer import (
     ApplyReport,
     MemoryWriter,
@@ -615,10 +620,14 @@ class Affinity3Module:
             )
         return tuple(memory_id for memory_id, _sim in hits)
 
-    def _search_lookups(self) -> None:
-        """Search memories with each asked line still on the desk, once per line
-        (one embedding call for all of them). Never raises; a failed search
-        is tried again at the next render (search pauses after a failure)."""
+    def _search_lookups(self, *, retry: bool = True) -> None:
+        """Search memories with each asked line still on the desk, once per line.
+
+        Memories filed since the last writer run have no vector yet, so they're
+        indexed in the same embedding call (one call for all of it). Never
+        raises; a failed search is tried again at the next render (search
+        pauses after a failure).
+        """
         with self._state_lock:
             todo = [
                 i
@@ -627,25 +636,32 @@ class Affinity3Module:
             ]
             if not todo:
                 return
-            if len(self._index) == 0:
+            missing = [m for m in self._graph.active_memories() if not self._index.has(m.id)]
+            missing = missing[:MAX_EMBED_BATCH]
+            if len(self._index) == 0 and not missing:
                 for i in todo:
                     self._lookup_hits[i] = ()
                 return
-            model = self._index.model
             generation = self._generation
             texts = [self._notebook.entries[i].text.strip() or "-" for i in todo]
-        result = self._embed(texts)
+        result = self._embed(texts + [m.text for m in missing])
         if result is None:
             return
+        model, vecs = result
         with self._state_lock:
             if self._generation != generation:
                 return
-            if result[0] != model:
-                for i in todo:
-                    self._lookup_hits[i] = ()
-                return
+            changed = bool(self._index.model) and self._index.model != model
+            self._index.use_model(model)
+        if changed:  # old vectors were dropped: index everything again, once
+            if retry:
+                self._search_lookups(retry=False)
+            return
+        with self._state_lock:
+            for memory, vec in zip(missing, vecs[len(texts) :]):
+                self._index.add(memory.id, vec)
             active_ids = [m.id for m in self._graph.active_memories()]
-            for i, vec in zip(todo, result[1]):
+            for i, vec in zip(todo, vecs[: len(texts)]):
                 hits = self._index.search(
                     [pack(vec)],
                     active_ids,
@@ -659,21 +675,17 @@ class Affinity3Module:
     def lookup_budget(self) -> int:
         return int(self.desk_budget * LOOKUP_SHARE)
 
-    def _lookup_lines(self, pick: DeskPick | None) -> tuple[list[str], tuple[str, ...]]:
+    def _lookup_lines(self) -> tuple[list[str], tuple[str, ...]]:
         """The lookup stack (desk part 2b) and the memory ids it shows."""
         active = active_readings(self._notebook.entries, self._readings)
         if not active:
             return [], ()
-        on_desk = (
-            {line.ref for line in (*pick.key_lines, *pick.here_lines) if line.kind == "memory"}
-            if pick is not None
-            else set()
-        )
+        entries = self._notebook.entries
         return build_lookup_lines(
             [(self._readings[i], self._lookup_hits.get(i, ())) for i in active],
             memories=self._graph.active_memories(),
             visits_for=self.visits,
-            on_desk=on_desk,
+            people_for=lambda visit: people_in_visit(entries, visit),
             budget=self.lookup_budget,
         )
 
@@ -924,7 +936,7 @@ class Affinity3Module:
             pick = self._ensure_pick(list(present), recalled)
             sections = render_pick_sections(self._graph, pick)
             # The lookup stack goes after the stable parts (prompt cache).
-            lookup, shown = self._lookup_lines(pick)
+            lookup, shown = self._lookup_lines()
             self._lookup_shown = shown
             self._lookup_turn = self._notebook.last_session_turn
             recent = self._recent_lines(self._recent_start)

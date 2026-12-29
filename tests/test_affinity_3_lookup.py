@@ -147,10 +147,10 @@ def test_an_asked_line_puts_visits_and_found_memories_on_the_desk():
     # One time line: Table 1 (with what happened there), the espresso talk
     # (found by meaning), then Table 2. No turn numbers.
     assert stack.strip().splitlines() == [
-        "- You were at Table 1.",
-        "  - You served Anne a latte at Table 1.",
-        "- You talked with Anne about espresso.",
-        "- You were at Table 2.",
+        "1. You were at Table 1.",
+        "   - You served Anne a latte at Table 1.",
+        "2. You talked with Anne about espresso.",
+        "3. You were at Table 2.",
     ]
     assert len(desk) <= len(before) + 1000
 
@@ -180,3 +180,37 @@ def test_no_tags_and_no_search_means_no_stack():
     # Read (tag "table"), but Mika has no visits and no memories: nothing to show.
     assert module._readings
     assert LOOKUP_HEADING not in module.render_desk()
+
+
+def test_a_visit_names_who_was_there():
+    from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID
+    from campaign_rpg_engine.memory_modules.affinity_3.line_reader import LineReading
+    from campaign_rpg_engine.memory_modules.affinity_3.lookup import build_lookup_lines
+    from campaign_rpg_engine.memory_modules.affinity_3.notebook import NotebookEntry
+    from campaign_rpg_engine.memory_modules.affinity_3.visits import people_in_visit
+    from campaign_rpg_engine.memory_modules.base import WitnessedEvent
+
+    def seen(i, turn, actor_id, name, zones):
+        event = WitnessedEvent(turn, actor_id, name, f"{name} says hi.", (0, 0), kind="speak")
+        return NotebookEntry(i, turn, "witnessed", event=event, actor_zones=zones)
+
+    t1 = ("area:cafe", "object:t1")
+    entries = [
+        seen(0, 4, "a1", "Cleo", t1),  # before the visit
+        seen(1, 5, "a1", "Cleo", t1),
+        seen(2, 6, "a2", "Dan", t1),
+        seen(3, 6, "a3", "Anne", ("area:cafe",)),  # at the counter, not the table
+        seen(4, 7, AREA_EVENT_ACTOR_ID, "GAME MASTER", t1),
+        seen(5, 7, "a1", "Cleo", t1),
+        seen(6, 12, "a4", "Eve", t1),  # after the visit
+    ]
+    visit = Visit("object:t1", "Table 1", 5, 9, 1)
+    assert people_in_visit(entries, visit) == ["Cleo", "Dan"]
+    lines, _shown = build_lookup_lines(
+        [(LineReading(order=1, tag="table"), ())],
+        memories=[],
+        visits_for=lambda tag: [visit],
+        people_for=lambda v: people_in_visit(entries, v),
+        budget=300,
+    )
+    assert lines[1] == "1. You were at Table 1, with Cleo and Dan."

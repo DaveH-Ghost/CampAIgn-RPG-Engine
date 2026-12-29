@@ -97,6 +97,29 @@ def memories_in_visit(memories: Iterable[GraphMemory], visit: Visit) -> list[Gra
     ]
 
 
+def people_in_visit(entries: Iterable[NotebookEntry], visit: Visit) -> list[str]:
+    """Names of the others seen acting in the visit's zone during the visit, in
+    the order first seen (from witnessed lines; the GM's narration doesn't count)."""
+    from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID
+
+    names: list[str] = []
+    for entry in entries:
+        if entry.session_turn > visit.last_turn:
+            break
+        event = entry.event
+        if (
+            event is None
+            or entry.session_turn < visit.first_turn
+            or visit.zone not in entry.actor_zones
+            or event.actor_id == AREA_EVENT_ACTOR_ID
+        ):
+            continue
+        name = (event.actor_name or "").strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
 def turns_label(turns: Iterable[int]) -> str:
     """``turn 5`` or ``turns 5-9`` (empty when there are none)."""
     ordered = sorted(int(t) for t in turns)
