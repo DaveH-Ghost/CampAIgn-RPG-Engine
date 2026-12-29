@@ -39,7 +39,9 @@ from campaign_rpg_engine.memory_modules.affinity_3.graph import (
 )
 from campaign_rpg_engine.memory_modules.affinity_ladder import format_affinity_tag
 
-KEY_SHARE = 0.25
+KEY_SHARE = 0.10
+"""The always-on core is small (Dec 29 redesign); other big memories earn their
+place in the here and now."""
 HERE_SHARE = 0.35
 
 MAX_PER_EVENT = 2
@@ -53,10 +55,15 @@ FADE_FLOOR = 0.25
 """Share of the importance a memory keeps however old it is."""
 DESK_MIN_SCORE = 1.5
 """Memories scoring under this leave the desk (old, small ones)."""
-KEY_MIN_IMPORTANCE = 6
-"""Key memories are notable ones only (6+ on the writer's scale); the budget is a
-ceiling, not a target, so a quiet character gets a short key part."""
-MAX_KEY_MEMORIES = 10
+KEY_MIN_IMPORTANCE = 9
+"""Key memories are the character's defining moments only (9-10 on the writer's
+scale), always on however old. The budget is a ceiling, not a target, so most
+characters get a short key part or none."""
+MAX_KEY_MEMORIES = 3
+BIG_MEMORY_IMPORTANCE = 6
+"""Big memories (6+): never too faded to come back when their person or thing is
+here, and ranked above small ones in the here and now."""
+HERE_BIG_BONUS = 1.5
 HERE_MIN_SCORE = 2.5
 """Here-and-now memories need at least this desk score (importance 3+ while fresh)."""
 MAX_HERE_MEMORIES = 8
@@ -284,7 +291,11 @@ def pick_desk(
     used = line_cost(KEY_HEADING)
     per_event: dict[str, int] = {}
     noted: set[str] = set()
-    for _score, memory in sorted(scored, key=lambda sm: (-sm[0], -sm[1].created_turn, sm[1].id)):
+    # Most important first, so defining moments stay however old; then the faded score.
+    by_weight = sorted(
+        scored, key=lambda sm: (-sm[1].importance, -sm[0], -sm[1].created_turn, sm[1].id)
+    )
+    for _score, memory in by_weight:
         if memory.importance < KEY_MIN_IMPORTANCE or len(key_ids) >= MAX_KEY_MEMORIES:
             continue
         events = [d for d in memory.about if d in dots and dots[d].kind == "event"]
@@ -342,15 +353,21 @@ def pick_desk(
         score = memory_score(graph, memory, now)
         # Fading decides what shows unprompted. Something just named brings back
         # its memories however old, if they were ever worth it (importance 3+);
-        # so does a memory close in meaning to the moment.
-        recalled = by_meaning or (
-            bool(named_set.intersection(memory.about)) and memory.importance >= HERE_MIN_SCORE
+        # so does a memory close in meaning to the moment, and a big one (6+)
+        # about someone or something here.
+        big = memory.importance >= BIG_MEMORY_IMPORTANCE
+        recalled = (
+            by_meaning
+            or (bool(named_set.intersection(memory.about)) and memory.importance >= HERE_MIN_SCORE)
+            or big
         )
         if score < HERE_MIN_SCORE and not recalled:
             continue
         rank = score + HERE_RECENCY_BONUS * fade_factor(memory, now) + HERE_FOCUS_BONUS * hits
         if by_meaning:
             rank += HERE_RECALL_BONUS
+        if big:
+            rank += HERE_BIG_BONUS
         ranked.append((rank, memory))
     for _rank, memory in sorted(ranked, key=lambda rm: (-rm[0], -rm[1].created_turn, rm[1].id)):
         if len(here_memories) >= MAX_HERE_MEMORIES:

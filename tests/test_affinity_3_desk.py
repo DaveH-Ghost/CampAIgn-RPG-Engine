@@ -227,8 +227,9 @@ def test_variety_rule_at_most_two_memories_per_event():
     war_lines = [line for line in key if "died in the war" in line]
     assert len(war_lines) == MAX_PER_EVENT
     assert key.count("- The war: The war killed most of the Ashford guard.") == 1
-    assert "- You promised to rebuild the mill." in key
-    assert "- Tam is your closest friend." in key
+    # Key memories are a small core of 9-10s: the 8s wait for the here and now.
+    assert "- You promised to rebuild the mill." not in key
+    assert "- Tam is your closest friend." not in key
 
 
 # ----------------------------------------------------------------------
@@ -257,11 +258,13 @@ def test_old_small_memories_fade_and_personal_ones_stay():
     desk = module.render_desk()
     key = _section(desk, KEY_HEADING)
     assert "- You walked to the bakery." not in desk  # old and small: gone
-    assert "- Kai stood up for you at the market." in key  # old but personal: stays
-    # The big distant event is still there, but behind the recent important one.
-    assert key.index("- You found a job at the mill.") < key.index(
-        "- A distant city fell to raiders."
-    )
+    # Key memories: only the 9-10 core, however old. A 7 isn't always on.
+    assert key == ["- A distant city fell to raiders."]
+    assert "You found a job at the mill." not in desk
+    # Old but personal and big: back the moment Kai is here (as a reason on his line).
+    desk = module.render_desk(present=["agent_kai"])
+    here = _section(desk, HERE_HEADING)
+    assert any("Kai stood up for you at the market" in line for line in here)
     # Faded memories are still in the graph.
     assert len(graph.memories) == 4
 

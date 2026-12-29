@@ -116,7 +116,8 @@ def test_overview_reads_without_changing_anything():
 
 def test_starting_memory_mid_game_is_dated_now():
     module = _module()
-    mid = module.gm_add_memory("You grew up by the sea.", "did", importance=6, turn=50)
+    # Importance 9: a defining backstory memory (always on, however old).
+    mid = module.gm_add_memory("You grew up by the sea.", "did", importance=9, turn=50)
     memory = module.graph.get_memory(mid)
     assert memory.turns == (50,) and memory.created_turn == 50
     # Still on the desk at turn 50 (not faded as if from turn 0).
