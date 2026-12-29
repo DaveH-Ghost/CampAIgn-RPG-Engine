@@ -241,10 +241,8 @@ def test_compound_turn_shares_trigger_dedupe():
 
 
 def test_trigger_handler_knows_the_tile_stepped_from():
-    from campaign_rpg_engine.interaction_handlers.registry import (
-        clear_handlers_for_tests,
-        register_interaction_handler,
-    )
+    from campaign_rpg_engine.interaction_handlers import registry
+    from campaign_rpg_engine.interaction_handlers.registry import register_interaction_handler
     from campaign_rpg_engine.triggers import last_step_from
 
     seen: list = []
@@ -261,7 +259,7 @@ def test_trigger_handler_knows_the_tile_stepped_from():
         assert seen == [(1, 0)]
         assert last_step_from(agent) is None  # only during the walk
     finally:
-        clear_handlers_for_tests()
+        registry._REGISTRY.pop("test_step_from", None)  # only ours, not the shared ones
 
 
 def test_halting_trap_reports_where_an_unlimited_mover_stopped():
