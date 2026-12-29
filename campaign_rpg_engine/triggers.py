@@ -115,26 +115,30 @@ def _fire_trigger(
 ) -> None:
     object_start = obj.position
     actor_start = agent.position
-    template_ctx = InteractTemplateContext(
-        actor=agent.name,
-        object_name=obj.name,
-        object_start=object_start,
-        object_end=object_start,
-        actor_start=actor_start,
-        actor_end=agent.position,
-        object_start_area=source_area_id or "",
-        object_end_area=source_area_id or "",
-        actor_start_area=source_area_id or "",
-        actor_end_area=source_area_id or "",
-    )
-    text = format_interact_template(action.passive_result, template_ctx).strip()
-    if text:
-        if action.fact:
-            session.emit_area_event(text, fact=True, about=[agent.id])
-        else:
-            session.emit_area_event(text)
+    start_area = source_area_id or session.agent_area.get(agent.id, "")
 
     if action.handler_id:
         run_interaction_handler(session, area, agent, obj, action)
     elif action.delete_after_trigger and area.get_object_by_id(obj.id) is not None:
         area.remove_object(obj.id)
+
+    template_ctx = InteractTemplateContext(
+        actor=agent.name,
+        object_name=obj.name,
+        object_start=object_start,
+        object_end=obj.position,
+        actor_start=actor_start,
+        actor_end=agent.position,
+        object_start_area=start_area,
+        object_end_area=start_area,
+        actor_start_area=start_area,
+        actor_end_area=session.agent_area.get(agent.id, start_area),
+    )
+    fact = {"fact": True, "about": [agent.id]} if action.fact else {}
+    text = format_interact_template(action.passive_result, template_ctx).strip()
+    if text:
+        # The trigger's room hears it (even if the actor was just sent away).
+        session.emit_area_event(text, area_id=start_area, exclude_agent_ids=[agent.id], **fact)
+    result = format_interact_template(action.result, template_ctx).strip()
+    if result:
+        session.emit_area_event(result, agent_ids=[agent.id], **fact)

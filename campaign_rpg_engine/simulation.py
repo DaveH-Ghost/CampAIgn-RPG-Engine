@@ -341,14 +341,27 @@ def commit_turn_record(
     )
 
     witness_session = session_turn if session_turn is not None else record.turn_number
-    from campaign_rpg_engine.observations import broadcast_actor_turn
+    from campaign_rpg_engine.observations import broadcast_actor_turn, broadcast_arrival
 
-    broadcast_actor_turn(
-        commit_area,
-        agent,
-        session_turn=witness_session,
-        steps=record.steps,
-    )
+    departure = session.pop_departure(agent.id) if session is not None else None
+    if commit_area is not area:
+        # They left during the turn (door, trap): the room they left saw the
+        # turn; the room they reached sees them arrive.
+        broadcast_actor_turn(
+            area,
+            agent,
+            session_turn=witness_session,
+            steps=record.steps,
+            departed_from=departure[1] if departure else agent.position,
+        )
+        broadcast_arrival(commit_area, agent, session_turn=witness_session)
+    else:
+        broadcast_actor_turn(
+            commit_area,
+            agent,
+            session_turn=witness_session,
+            steps=record.steps,
+        )
 
     agent.last_action = record.steps[-1].kind if record.steps else None
     if session is not None:

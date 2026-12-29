@@ -72,9 +72,14 @@ def broadcast_actor_turn(
     *,
     session_turn: int,
     steps: list[TurnStep],
+    departed_from: tuple[int, int] | None = None,
 ) -> None:
     """
     Record the actor's observable actions in each observing agent's memory module.
+
+    *departed_from* is set when the actor left *area* during the turn (a door,
+    a trap): everyone active in the room they left sees the turn, and the
+    events carry the spot they left from.
 
     Emits one witnessed event per observable step (see ``observable_witness_steps``).
     Emote steps use per-observer target phrasing (``you`` for the emote target).
@@ -89,7 +94,9 @@ def broadcast_actor_turn(
     for observer in area.agents:
         if observer.inactive:
             continue
-        if not can_observe_agent(observer, actor, area):
+        if observer.id == actor.id:
+            continue
+        if departed_from is None and not can_observe_agent(observer, actor, area):
             continue
         for step in witness_steps:
             if observer.id in step.passive_witness_exclude_agent_ids:
@@ -104,11 +111,28 @@ def broadcast_actor_turn(
                 actor_id=actor.id,
                 actor_name=actor.name,
                 text=text,
-                actor_position=actor.position,
+                actor_position=departed_from or actor.position,
                 fact=fact,
                 about=about,
             )
             observer.memory.record_observation(event, observer_id=observer.id)
+
+
+def broadcast_arrival(area: Area, actor: Agent, *, session_turn: int) -> None:
+    """Tell those in *area* who can see *actor* that they just arrived."""
+    for observer in area.agents:
+        if observer.inactive or not can_observe_agent(observer, actor, area):
+            continue
+        observer.memory.record_observation(
+            WitnessedEvent(
+                session_turn=session_turn,
+                actor_id=actor.id,
+                actor_name=actor.name,
+                text=f"{actor.name} arrives.",
+                actor_position=actor.position,
+            ),
+            observer_id=observer.id,
+        )
 
 
 def broadcast_area_event(

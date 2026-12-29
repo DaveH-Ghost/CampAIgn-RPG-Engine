@@ -310,6 +310,8 @@ class Session:
         if not source_area.remove_agent(agent_id):
             return SessionResult(ok=False, message=f"Agent {agent_id!r} not found.")
 
+        departures = self.__dict__.setdefault("_departures", {})
+        departures.setdefault(agent_id, (source_area_id, agent.position))
         agent.position = position
         dest_area.add_agent(agent)
         self.agent_area[agent_id] = dest_area_id
@@ -320,6 +322,12 @@ class Session:
                 f"from {source_area_id} to {dest_area_id} at {position}."
             ),
         )
+
+    def pop_departure(self, agent_id: str) -> tuple[str, tuple[int, int]] | None:
+        """Where *agent_id* was before the first transfer since the last call
+        ``(area_id, position)``, or None. Used when a turn is shared, so the
+        room they left sees them go (not saved)."""
+        return self.__dict__.get("_departures", {}).pop(agent_id, None)
 
     def find_object(self, object_id: str) -> tuple[str, Object] | None:
         """Return ``(area_id, object)`` for ``object_id`` anywhere in the session."""
@@ -392,9 +400,15 @@ class Session:
         agent_ids: Sequence[str] | None = None,
         fact: bool = False,
         about: Sequence[str] | None = None,
+        area_id: str | None = None,
+        exclude_agent_ids: Sequence[str] = (),
     ) -> SessionResult:
         """
         Emit a narrator/GM event into agent memory.
+
+        *area_id* sends a broadcast to that area instead of the active one (a
+        trap going off in another room); *exclude_agent_ids* leaves some of its
+        agents out (the one who set it off is told the result instead).
 
         *fact* marks an engine fact: something that certainly happened (for
         plugin outcomes such as "Goblin 3 downed Bran"). *about* lists the agents
@@ -424,8 +438,9 @@ class Session:
                 about_ids.append(about_agent.id)
 
         broadcast = not agent_ids
+        event_area = self.areas.get(area_id, self.area) if area_id else self.area
         if broadcast:
-            recipients = list(self.area.agents)
+            recipients = [a for a in event_area.agents if a.id not in exclude_agent_ids]
         else:
             recipients = []
             for raw_id in agent_ids:
@@ -449,7 +464,7 @@ class Session:
 
         session_turn = self.session_turn
         if broadcast:
-            record = self.area.append_area_event(
+            record = event_area.append_area_event(
                 session_turn=session_turn,
                 text=cleaned,
                 fact=fact,
