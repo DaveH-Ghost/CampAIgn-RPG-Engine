@@ -638,9 +638,10 @@ def test_impressions_are_capped_per_person_and_stances_replace():
     assert texts[0] in [m.text for m in graph.memories]
     rel = graph.relationship("agent_kai")
     assert rel is not None and rel.stance == f"stance {len(texts)}"
-    # The prompt shows the current impressions with their ids so the writer can replace one.
+    # Impressions now live in people notes: the prompt asks for skills there instead.
     prompt = build_writer_prompt(graph, _batch(module), agent_name="Mira")
-    assert prompt.count("current impression (id") == MAX_IMPRESSIONS_PER_PERSON
+    assert "current impression" not in prompt
+    assert "what they're good or bad at" in prompt
 
 
 # ----------------------------------------------------------------------
@@ -944,7 +945,7 @@ def test_feelings_name_the_person_and_show_once():
     apply_writer_reply(module.graph, data, _batch(module))
     reason = module.graph.memories[-1]
     assert reason.text == "Kai praised your bread as the best in town."
-    assert "Whenever the notes show what someone is good or bad at" in build_writer_prompt(
+    assert "what they're good or bad at" in build_writer_prompt(
         module.graph, _batch(module), agent_name="Mira"
     )
     desk = module.render_desk(present=["agent_kai"])

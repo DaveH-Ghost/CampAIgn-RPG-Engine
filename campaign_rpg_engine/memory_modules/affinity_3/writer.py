@@ -43,8 +43,10 @@ MAX_PILE_SHOWN = 12
 """Memories shown per pile."""
 MAX_TOP_PER_DOT = 2
 """Most important memories shown per person or thing in the notes, however old."""
-MAX_PERSON_NOTE_CHARS = 240
-"""A person's note is one short line (about 25 words); longer ones are dropped."""
+MAX_PERSON_NOTE_CHARS = 320
+"""A person's note is one short line (about 35 words); longer ones are dropped.
+It also holds what they're good or bad at (impressions live here, not as
+separate ``knows`` memories)."""
 MAX_NEW_MEMORIES = 5
 """New memories kept from one writer call (most important first); summaries that
 cover a pile don't count."""
@@ -52,7 +54,6 @@ MIN_IMPORTANCE = 3
 """Memories rated under this (small talk, moving around) aren't filed."""
 MAX_IMPRESSIONS_PER_PERSON = 3
 """Current impressions kept per person; a new one past this replaces the oldest."""
-MAX_IMPRESSIONS_SHOWN = MAX_IMPRESSIONS_PER_PERSON
 MAX_RECENT_MEMORIES_SHOWN = 15
 """Newest filed memories shown to the writer so it doesn't save them again."""
 
@@ -214,11 +215,6 @@ def build_writer_prompt(
             if rel.stance:
                 line += f", stance: {rel.stance}"
         people_lines.append(line)
-        impressions = [
-            m for m in graph.active_memories() if m.kind == "knows" and agent_id in m.about
-        ][-MAX_IMPRESSIONS_SHOWN:]
-        for memory in impressions:
-            people_lines.append(f"    current impression (id {memory.id}): {memory.text}")
 
     # Newest memories about who and what matters here (or about nothing in particular).
     matter_ids = {dot.id for dot in matter} | set(people_ids)
@@ -277,7 +273,6 @@ How to write memories:
   did: you did it.
   saw: you saw or heard it happen.
   told: someone told you. Set told_by. What someone says is a claim: "Mara told you the bridge was out", never "The bridge was out".
-  knows: your impression of what someone knows or can do ("Tomas handled greetings but struggled with prices"). If it updates a current impression, set replaces to that impression's id. Whenever the notes show what someone is good or bad at (a skill, a language, a habit, how they fight, how they treat people), add or update one knows impression for them.
 - about: the ids of the people, places, things and events the memory involves. Use the ids listed below. For a new place, thing or event, add it to new_dots with a short made-up id like "new_1" and use that id.
 - You are "you": never make a dot for yourself and never put yourself in about.
 - Lines marked [certain] certainly happened. That says nothing about how much they matter to you.
@@ -295,13 +290,13 @@ Relationships: only for people you actually dealt with in these notes and who ma
 
 event_notes: when several memories belong to one event (a battle, a war, a festival), give that event one line that sums all of it up ("The war killed most of the Ashford guard, including your brother Tam.").
 
-people_notes: one short line per person (under 25 words) saying who they are to you and the most important things you know about them ("Rival baker who beat you at the cookie contest; a food snob with a good nose."). Write one only when it's new or something important changed; it replaces the old one. Keep what still matters from the old note.
+people_notes: one short line per person (under 35 words) saying who they are to you, the most important things you know about them, and what they're good or bad at (a skill, a language, a habit, how they fight, how they treat people): "Rival baker who beat you at the cookie contest; a food snob with a good nose." / "A traveler learning Japanese; handles greetings and simple requests but struggles with grammar." Write one when it's new or when you learn something important about them, including how their skills change; it replaces the old one. Keep what still matters from the old note.
 
 merges: when two places, things or events listed below are really the same one: {{"from": id, "into": id}}. Never people.
 
 Answer with ONLY one JSON object, no markdown:
 {{"new_dots": [{{"id": "new_1", "kind": "place|thing|event", "name": "...", "aliases": [], "note": "one short line"}}],
- "memories": [{{"text": "...", "kind": "did|saw|told|knows", "about": ["id"], "turns": [12], "importance": 5, "told_by": "id or null", "replaces": "id or null", "covers": []}}],
+ "memories": [{{"text": "...", "kind": "did|saw|told", "about": ["id"], "turns": [12], "importance": 5, "told_by": "id or null", "covers": []}}],
  "relationships": [{{"id": "person id", "change": 1, "reason": "...", "turns": [12], "importance": 5, "stance": "short or null"}}],
  "event_notes": [{{"id": "event id", "note": "..."}}],
  "people_notes": [{{"id": "person id", "note": "..."}}],
