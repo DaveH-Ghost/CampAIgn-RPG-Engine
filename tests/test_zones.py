@@ -140,3 +140,115 @@ def test_filed_memories_get_the_zones_of_their_turns():
     # Saved and loaded with the module.
     restored = create_module_from_state("affinity_3", module.export_state())
     assert restored.graph.memories[-1].zones == memory.zones
+
+
+# ----------------------------------------------------------------------
+# Visits
+# ----------------------------------------------------------------------
+
+from campaign_rpg_engine.memory_modules.affinity_3.notebook import NotebookEntry  # noqa: E402
+from campaign_rpg_engine.memory_modules.affinity_3.visits import (  # noqa: E402
+    ZoneInfo,
+    build_visits,
+    format_visits,
+    memories_in_visit,
+)
+
+_DIR = {
+    "object:t1": ZoneInfo("Table 1", ("table",)),
+    "object:t2": ZoneInfo("Table 2", ("table",)),
+    "object:k": ZoneInfo("Kitchen", ("kitchen",)),
+    "area:cafe": ZoneInfo("cafe", ("room",)),
+}
+
+
+def _entries(*spots):
+    """One own-turn entry per (turn, zone or None)."""
+    return [
+        NotebookEntry(
+            index=i,
+            session_turn=turn,
+            source="area_event",
+            zones=("area:cafe",) + ((zone,) if zone else ()),
+        )
+        for i, (turn, zone) in enumerate(spots)
+    ]
+
+
+def test_visits_end_only_at_another_zone_with_the_same_tag():
+    entries = _entries(
+        (5, "object:t1"),
+        (6, "object:t1"),
+        (7, "object:k"),  # kitchen: a different tag, the Table 1 visit goes on
+        (8, None),
+        (9, "object:t1"),
+        (15, "object:t2"),
+        (20, "object:t1"),  # back again: a second visit
+    )
+    visits = build_visits(entries, "Table", _DIR)
+    assert [(v.name, v.first_turn, v.last_turn, v.number) for v in visits] == [
+        ("Table 1", 5, 9, 1),
+        ("Table 2", 15, 15, 1),
+        ("Table 1", 20, 20, 2),
+    ]
+    assert format_visits(visits, "table") == (
+        "Your visits (table), oldest first:\n"
+        "- Table 1, turns 5-9\n"
+        "- Table 2, turn 15\n"
+        "- Table 1, turn 20 (2nd visit)"
+    )
+    kitchen = build_visits(entries, "kitchen", _DIR)
+    assert [(v.name, v.first_turn) for v in kitchen] == [("Kitchen", 7)]
+    assert build_visits(entries, "room", _DIR)[0].last_turn == 20  # one long stay
+    assert build_visits(entries, "dragon", _DIR) == []
+    assert format_visits([], "table") == ""
+
+
+def test_memories_in_visit_use_zone_and_turns():
+    s, table, mika, anne = _cafe()
+    module = mika.memory._module
+    graph = module.graph
+    graph.add_dot("character", "Anne", dot_id=anne.id)
+    t1 = "object:t1"
+    during = graph.add_memory(
+        "Anne ordered an espresso.", "saw", about=[anne.id], turns=[6], importance=5, zones=[t1]
+    )
+    graph.add_memory("Anne paid.", "saw", about=[anne.id], turns=[30], importance=5, zones=[t1])
+    graph.add_memory(
+        "Bob ordered tea.", "saw", about=[anne.id], turns=[6], importance=5, zones=["object:t2"]
+    )
+    visit = build_visits(_entries((5, t1), (9, t1), (15, "object:t2")), "table", _DIR)[0]
+    assert memories_in_visit(graph.memories, visit) == [during]
+
+
+def test_character_visits_from_real_play_and_save_load():
+    s, table, mika, anne = _cafe()
+    table2 = s.create_object(
+        name="Table 2",
+        position=(4, 1),
+        area_id="cafe",
+        width=2,
+        height=1,
+        blocks_movement=False,
+        tags=["table"],
+    ).object
+    module = mika.memory._module
+
+    def walk(pos):
+        turn = AgentCompoundTurn(reasoning="x", move=pos, action="none", say="Hello!")
+        assert s.run_compound_turn(turn, agent_id=mika.id).ok
+
+    walk("1,1")  # Table 1
+    walk("0,3")  # counter: no zone
+    walk("4,1")  # Table 2
+    walk("2,1")  # Table 1 again
+    visits = module.visits("table")
+    assert [(v.name, v.number) for v in visits] == [
+        ("Table 1", 1),
+        ("Table 2", 1),
+        ("Table 1", 2),
+    ]
+    assert module.zone_directory[f"object:{table2.id}"] == ZoneInfo("Table 2", ("table",))
+
+    restored = create_module_from_state("affinity_3", module.export_state())
+    assert restored.visits("table") == visits

@@ -44,6 +44,7 @@ from campaign_rpg_engine.memory_modules.affinity_3.desk import (
 from campaign_rpg_engine.memory_modules.affinity_3.graph import Graph
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
 from campaign_rpg_engine.memory_modules.affinity_3.vectors import Embedder, MemoryIndex, pack
+from campaign_rpg_engine.memory_modules.affinity_3.visits import Visit, ZoneInfo, build_visits
 from campaign_rpg_engine.memory_modules.affinity_3.writer import (
     ApplyReport,
     MemoryWriter,
@@ -196,6 +197,8 @@ class Affinity3Module:
     _appearance: str = field(default="", repr=False)
     _present: tuple[str, ...] = field(default=(), repr=False)
     _directory: dict[str, str] = field(default_factory=dict, repr=False)
+    _zones: dict[str, ZoneInfo] = field(default_factory=dict, repr=False)
+    """Zones seen (own or an actor's): zone id -> latest name and tags (saved)."""
     _lore_titles: tuple[str, ...] = field(default=(), repr=False)
     _index: MemoryIndex = field(default_factory=MemoryIndex, repr=False)
     """Memory search vectors (saved)."""
@@ -224,6 +227,7 @@ class Affinity3Module:
             if session_turn is None:
                 session_turn = self._notebook.last_session_turn
             self._notebook.append_turn(record, session_turn, zones=ctx.zones)
+            self._note_zones(ctx.zones)
             self._total_turns += 1
             self._turns_since_attempt += 1
             self._refresh_recent_start()
@@ -242,12 +246,32 @@ class Affinity3Module:
         with self._state_lock:
             self._owner_id = self._owner_id or ctx.observer_id
             self._notebook.append_event(event, zones=ctx.zones, actor_zones=ctx.actor_zones)
+            self._note_zones(ctx.zones + ctx.actor_zones)
             self._refresh_recent_start()
             if event.actor_id != AREA_EVENT_ACTOR_ID:
                 self._meet(event.actor_id, event.actor_name)
         # With concurrent calls off, a pile from watching others waits for this
         # character's own turn (ensure_ready_for_turn) instead of blocking theirs.
         self._maybe_run_writer(sync_allowed=False)
+
+    def _note_zones(self, zones: tuple[str, ...]) -> None:
+        """Remember each zone's latest name and tags (zones carry them when given
+        as ``campaign_rpg_engine.zones.Zone``)."""
+        for zone in zones:
+            name = getattr(zone, "name", None)
+            if name is None:
+                continue
+            self._zones[str(zone)] = ZoneInfo(str(name), tuple(getattr(zone, "tags", ())))
+
+    @property
+    def zone_directory(self) -> dict[str, ZoneInfo]:
+        with self._state_lock:
+            return dict(self._zones)
+
+    def visits(self, tag: str) -> list[Visit]:
+        """This character's visits to zones tagged *tag*, oldest first."""
+        with self._state_lock:
+            return build_visits(self._notebook.entries, tag, self._zones)
 
     def _meet(self, agent_id: str, name: str) -> None:
         if agent_id and name and agent_id != self._owner_id:
@@ -1000,6 +1024,7 @@ class Affinity3Module:
                         "present": list(self._present),
                     },
                     "directory": dict(sorted(self._directory.items())),
+                    "zones": {z: info.export_state() for z, info in sorted(self._zones.items())},
                     "lore_titles": list(self._lore_titles),
                     "total_turns": self._total_turns,
                     "recent_start": self._recent_start,
@@ -1041,6 +1066,9 @@ class Affinity3Module:
             self._appearance = str(owner.get("appearance") or "")
             self._present = tuple(str(x) for x in owner.get("present") or ())
             self._directory = {str(k): str(v) for k, v in (data.get("directory") or {}).items()}
+            self._zones = {
+                str(z): ZoneInfo.from_state(info) for z, info in (data.get("zones") or {}).items()
+            }
             self._lore_titles = tuple(str(t) for t in data.get("lore_titles") or ())
             # A writer run still going belongs to the old state: its result is dropped.
             self._generation += 1

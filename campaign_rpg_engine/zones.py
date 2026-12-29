@@ -4,7 +4,10 @@ A zone is an area (always, when its id is known) or an object with tags whose
 footprint covers the person's tile, such as a café table covering its chairs.
 Position decides: nothing is added or removed when someone sits down or leaves.
 
-Zone ids are ``"area:<area id>"`` and ``"object:<object id>"``.
+Zone ids are ``"area:<area id>"`` and ``"object:<object id>"``. :func:`zones_at`
+returns :class:`Zone` values: plain id strings that also carry the zone's name
+and tags at that moment, so memory can keep a small directory of the zones it
+has seen. Store them with ``str(zone)``.
 """
 
 from __future__ import annotations
@@ -14,6 +17,22 @@ from campaign_rpg_engine.occupancy import objects_at
 
 AREA_ZONE_PREFIX = "area:"
 OBJECT_ZONE_PREFIX = "object:"
+
+
+class Zone(str):
+    """A zone id (a ``str``) that also carries ``name`` and ``tags``."""
+
+    name: str
+    tags: tuple[str, ...]
+
+    def __new__(cls, zone_id: str, name: str = "", tags: tuple[str, ...] = ()) -> Zone:
+        zone = super().__new__(cls, zone_id)
+        zone.name = name or zone_id
+        zone.tags = tuple(tags)
+        return zone
+
+    def __reduce__(self):  # copy/pickle keep name and tags
+        return (Zone, (str(self), self.name, self.tags))
 
 
 def area_zone(area_id: str) -> str:
@@ -30,11 +49,13 @@ def zones_at(
     area_id: str | None = None,
 ) -> tuple[str, ...]:
     """Zones at *position* in *area*: the area itself, then tagged objects there."""
-    zones: list[str] = [area_zone(area_id)] if area_id else []
+    zones: list[Zone] = []
+    if area_id:
+        zones.append(Zone(area_zone(area_id), area_id, tuple(area.tags)))
     if position is not None and area.is_valid_position(position):
         for obj in objects_at(area, position):
             if obj.tags:
-                zones.append(object_zone(obj.id))
+                zones.append(Zone(object_zone(obj.id), obj.name, tuple(obj.tags)))
     return tuple(zones)
 
 

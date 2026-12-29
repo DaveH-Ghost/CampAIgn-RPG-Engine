@@ -95,7 +95,7 @@ class Notebook:
             session_turn=int(session_turn),
             source="own_turn",
             record=copy.deepcopy(record),
-            zones=tuple(zones),
+            zones=tuple(str(z) for z in zones),
         )
         self._entries.append(entry)
         return entry
@@ -113,8 +113,8 @@ class Notebook:
             session_turn=int(event.session_turn),
             source=source,
             event=event,
-            zones=tuple(zones),
-            actor_zones=tuple(actor_zones) if source == "witnessed" else (),
+            zones=tuple(str(z) for z in zones),
+            actor_zones=tuple(str(z) for z in actor_zones) if source == "witnessed" else (),
         )
         self._entries.append(entry)
         return entry
