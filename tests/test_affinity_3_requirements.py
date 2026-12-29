@@ -347,3 +347,40 @@ def test_req1_key_memories_stay_in_their_share():
     key = _section(module.render_desk(), KEY_HEADING)
     assert 1 <= len(key) < 3  # not all three fit in 10% of the desk
     assert estimate_prompt_tokens("\n".join([KEY_HEADING, *key])) <= module.key_budget
+
+
+def test_req6_the_biggest_old_memory_about_someone_here_has_a_reserved_slot():
+    """500 turns old, it loses to 8 fresh small ones on rank alone (4.1 vs 10);
+    the reserved slot keeps it on the desk and a small one waits."""
+    module = _kai()
+    module.graph.add_memory(
+        "Kai carried you home through the snow.",
+        "did",
+        about=["agent_kai"],
+        turns=[100],
+        importance=8,
+        created_turn=100,
+    )
+    module.graph.add_memory(
+        "Kai fixed your roof.",
+        "did",
+        about=["agent_kai"],
+        turns=[100],
+        importance=6,
+        created_turn=100,
+    )
+    for i in range(8):
+        module.graph.add_memory(
+            f"Kai chatted {i}.",
+            "did",
+            about=["agent_kai"],
+            turns=[600],
+            importance=5,
+            created_turn=600,
+        )
+    _at_turn(module, 600)
+    here = _section(module.render_desk(present=["agent_kai"]), HERE_HEADING)
+    memories = [line for line in here if line.startswith("- Kai ")]
+    assert len(memories) == 8
+    assert "- Kai carried you home through the snow." in memories  # the reserved one
+    assert "- Kai fixed your roof." not in memories  # only one slot is reserved

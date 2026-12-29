@@ -369,14 +369,22 @@ def pick_desk(
         if big:
             rank += HERE_BIG_BONUS
         ranked.append((rank, memory))
-    for _rank, memory in sorted(ranked, key=lambda rm: (-rm[0], -rm[1].created_turn, rm[1].id)):
-        if len(here_memories) >= MAX_HERE_MEMORIES:
-            break
+    order = [m for _r, m in sorted(ranked, key=lambda rm: (-rm[0], -rm[1].created_turn, rm[1].id))]
+    # One reserved slot: the most important big memory about someone or something
+    # here, however old, so a crowd of fresh small ones can't push it out.
+    big_here = [m for m in order if m.importance >= BIG_MEMORY_IMPORTANCE and focus & set(m.about)]
+    reserved = max(big_here, key=lambda m: m.importance, default=None)
+    chosen: set[str] = set()
+    for memory in ([reserved] if reserved is not None else []) + order:
+        if memory.id in chosen or len(chosen) >= MAX_HERE_MEMORIES:
+            continue
         cost = line_cost(memory_line(memory))
         if used + cost > here_budget:
             continue
-        here_memories.append(DeskLine("memory", memory.id))
+        chosen.add(memory.id)
         used += cost
+    # Shown in rank order.
+    here_memories = [DeskLine("memory", m.id) for m in order if m.id in chosen]
 
     return DeskPick(
         graph_version=graph.version,
