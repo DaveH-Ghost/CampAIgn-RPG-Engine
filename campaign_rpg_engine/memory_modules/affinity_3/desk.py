@@ -68,6 +68,8 @@ NAMED_TURNS = 3
 """Dots named in the last this-many own turns count as 'here and now'."""
 MAX_REASONS = 3
 """Reasons shown on a relationship line."""
+PERSON_NOTE_REASONS = 2
+"""Reasons shown when the person also has a note (the note says the rest)."""
 
 KEY_HEADING = "Key memories:"
 HERE_HEADING = "Here and now:"
@@ -105,8 +107,24 @@ def event_note_line(dot: Dot) -> str:
     return f"- {dot.name}: {dot.note}"
 
 
-def relationship_line(rel: Relationship, name: str) -> str:
+def person_line(rel: Relationship | None, name: str, note: str = "") -> str:
+    """One line per person present: their note, then how you feel about them.
+
+    ``- Kai: your patient teacher from the market. You like Kai (4), patient
+    teacher: Kai waited ... (+1).`` Without a note it's just the relationship line.
+    """
+    note = note.strip()
+    if rel is None:
+        return f"- {name}: {note.rstrip('.')}." if note else ""
+    line = relationship_line(rel, name, max_reasons=PERSON_NOTE_REASONS if note else MAX_REASONS)
+    if not note:
+        return line
+    return f"- {name}: {note.rstrip('.')}. {line[2:]}"
+
+
+def relationship_line(rel: Relationship, name: str, *, max_reasons: int = 0) -> str:
     """``You like Kai (4), patient teacher: Kai waited ... (+1); Kai hid ... (-2).``"""
+    max_reasons = max_reasons or MAX_REASONS
     tag = f"Neutral toward {name} (0)" if rel.score == 0 else format_affinity_tag(rel.score, name)
     stance = rel.stance.strip().rstrip(" .;:,")
     if stance:
@@ -117,7 +135,7 @@ def relationship_line(rel: Relationship, name: str) -> str:
         counting,
         key=lambda m: (abs(m.change or 0) * rel.weight_of(m), m.created_turn, m.id),
         reverse=True,
-    )[:MAX_REASONS]
+    )[:max_reasons]
     biggest.sort(key=lambda m: (m.created_turn, m.id))
     reasons = [f"{m.text.rstrip(' .')} ({int(m.change or 0):+d})" for m in biggest]
     if not reasons:
@@ -251,9 +269,10 @@ def pick_desk(
         if dots[dot_id].kind != "character":
             continue
         rel = graph.relationship(dot_id, now)
-        if rel is None:
+        text = person_line(rel, dots[dot_id].name, dots[dot_id].note)
+        if not text:
             continue
-        cost = line_cost(relationship_line(rel, dots[dot_id].name))
+        cost = line_cost(text)
         if used + cost <= here_budget:
             relationship_lines.append(DeskLine("relationship", dot_id))
             used += cost
@@ -296,7 +315,7 @@ def _line_text(graph: Graph, dots: dict[str, Dot], line: DeskLine, now: int) -> 
         return event_note_line(dot) if dot.note else None
     if line.kind == "relationship":
         rel = graph.relationship(line.ref, now)
-        return relationship_line(rel, dot.name) if rel is not None else None
+        return person_line(rel, dot.name, dot.note) or None
     return None
 
 

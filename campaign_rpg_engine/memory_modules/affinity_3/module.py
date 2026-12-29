@@ -70,6 +70,9 @@ MIN_DESK_BUDGET = 500
 MAX_DESK_BUDGET = 32000
 
 RECENT_TURNS_SHARE = 0.40
+FILED_OWN_TURNS_KEPT = 3
+"""Filed notes leave the recent turns once this many newer filed own turns exist:
+their memories carry what mattered, so the desk doesn't repeat them word for word."""
 """Share of the desk budget for recent turns word for word (spec section 7)."""
 
 DEFAULT_WRITER_INTERVAL = 10
@@ -305,6 +308,7 @@ class Affinity3Module:
                         return
                     self.last_writer_report = apply_writer_reply(self._graph, data, batch)
                     self._filed_upto = chunk[-1].index + 1
+                    self._drop_filed_turns()
             with self._state_lock:
                 if self._generation == job.generation:
                     self._writer_failed = False
@@ -429,6 +433,21 @@ class Affinity3Module:
             self._recent_start = cut
             if self._recent_cost(cut) <= target:
                 break
+
+    def _drop_filed_turns(self) -> None:
+        """Move the recent-turns start past filed notes, keeping the newest
+        ``FILED_OWN_TURNS_KEPT`` filed own turns for context (own-turn boundary).
+
+        Only ever moves forward, and only when the writer has filed something, so
+        the recent part changes in steps (prompt cache), not every turn.
+        """
+        own_ends = [
+            entry.index + 1
+            for entry in self._notebook.entries[self._recent_start : self._filed_upto]
+            if entry.source == "own_turn"
+        ]
+        if len(own_ends) > FILED_OWN_TURNS_KEPT:
+            self._recent_start = max(self._recent_start, own_ends[-FILED_OWN_TURNS_KEPT - 1])
 
     def render_recent(self) -> str:
         """Recent turns word for word, within the recent-turns budget."""

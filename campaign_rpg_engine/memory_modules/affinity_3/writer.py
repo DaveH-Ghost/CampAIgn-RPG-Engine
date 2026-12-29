@@ -41,6 +41,13 @@ MAX_PILES_SHOWN = 2
 """Piles shown per writer call (keeps the prompt small)."""
 MAX_PILE_SHOWN = 12
 """Memories shown per pile."""
+MAX_PERSON_NOTE_CHARS = 240
+"""A person's note is one short line (about 25 words); longer ones are dropped."""
+MAX_NEW_MEMORIES = 5
+"""New memories kept from one writer call (most important first); summaries that
+cover a pile don't count."""
+MIN_IMPORTANCE = 3
+"""Memories rated under this (small talk, moving around) aren't filed."""
 MAX_IMPRESSIONS_PER_PERSON = 3
 """Current impressions kept per person; a new one past this replaces the oldest."""
 MAX_IMPRESSIONS_SHOWN = MAX_IMPRESSIONS_PER_PERSON
@@ -196,6 +203,9 @@ def build_writer_prompt(
     people_lines: list[str] = []
     for agent_id in people_ids:
         line = f"- {batch.directory[agent_id]} (id {agent_id})"
+        person = graph.get_dot(agent_id)
+        if person is not None and person.note:
+            line += f", your note: {person.note}"
         rel = graph.relationship(agent_id, batch.last_turn)
         if rel is not None:
             line += f": you feel {rel.score:+d} toward them"
@@ -258,9 +268,10 @@ How to write memories:
 - You are "you": never make a dot for yourself and never put yourself in about.
 - Lines marked [certain] certainly happened. That says nothing about how much they matter to you.
 - Save only moments that matter to you: something new happened, something changed, or you learned something. Most turns need no memory of their own. Skip small talk and moving around.
+- Talk is not a moment by itself. Banter, teasing, boasting, insults and arguing back and forth get no memory unless something changes because of it: a promise, a secret, a decision, a challenge accepted, a fight, a gift, or something new you learned. How people feel about it goes in relationships, not in memories.
 - Fold repeats into one memory: when someone does the same kind of thing over several turns, write ONE memory that lists all those turns ("Grixa kept gloating about her win", turns [14, 16, 18, 20]).
 - If something only repeats a memory you already have (listed under "Memories you already have"), skip it.
-- For a quiet stretch of 10 turns, 1 to 3 memories is typical; a fight or a big conversation can need more. Filing nothing is fine.
+- For 10 turns of talk, 0 to 2 memories is typical; a fight or a big event can need up to 5. Filing nothing is fine. Only your most important memories are kept if you write more.
 - At most one relationships entry per person.
 - Sum up piles: when "Piles to sum up" lists several small memories that say much the same thing, write ONE memory that sums them up and put their ids in covers ("Through the afternoon Grixa kept gloating about her cookie win, and Barnaby kept doubting it"). Keep any detail that still matters. The old ones are kept, just hidden behind the summary. Only cover memories from that list or "Memories you already have"; a summary needs no new turns of its own.
 
@@ -270,6 +281,8 @@ Relationships: only for people you actually dealt with in these notes and who ma
 
 event_notes: when several memories belong to one event (a battle, a war, a festival), give that event one line that sums all of it up ("The war killed most of the Ashford guard, including your brother Tam.").
 
+people_notes: one short line per person (under 25 words) saying who they are to you and the most important things you know about them ("Rival baker who beat you at the cookie contest; a food snob with a good nose."). Write one only when it's new or something important changed; it replaces the old one. Keep what still matters from the old note.
+
 merges: when two places, things or events listed below are really the same one: {{"from": id, "into": id}}. Never people.
 
 Answer with ONLY one JSON object, no markdown:
@@ -277,6 +290,7 @@ Answer with ONLY one JSON object, no markdown:
  "memories": [{{"text": "...", "kind": "did|saw|told|knows", "about": ["id"], "turns": [12], "importance": 5, "told_by": "id or null", "replaces": "id or null", "covers": []}}],
  "relationships": [{{"id": "person id", "change": 1, "reason": "...", "turns": [12], "importance": 5, "stance": "short or null"}}],
  "event_notes": [{{"id": "event id", "note": "..."}}],
+ "people_notes": [{{"id": "person id", "note": "..."}}],
  "merges": []}}
 
 People (use these exact ids):
@@ -316,7 +330,7 @@ def parse_writer_reply(raw: str) -> dict[str, Any]:
             raise ValueError(f"Memory writer reply is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError("Memory writer reply must be a JSON object.")
-    for key in ("new_dots", "memories", "relationships", "event_notes", "merges"):
+    for key in ("new_dots", "memories", "relationships", "event_notes", "people_notes", "merges"):
         value = data.get(key)
         if value is None:
             data[key] = []
@@ -661,6 +675,7 @@ class ApplyReport:
     memories_added: int = 0
     relationships_added: int = 0
     stances_set: int = 0
+    people_notes: int = 0
     summaries: int = 0
     """Memories that sum up (cover) older ones."""
     claims_fixed: int = 0
@@ -862,6 +877,33 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             report.summaries += 1
         report.memories_added += 1
 
+    # Strict filing: small ones out, then only the most important few (summaries
+    # that cover a pile are kept apart from the limit).
+    items = [i for i in data.get("memories") or [] if isinstance(i, dict)]
+    # Items without text are dropped by the normal checks and take no place.
+    plain = [i for i in items if not _str_list(i.get("covers")) and _clean_str(i.get("text"))]
+    ranked = sorted(
+        (i for i in plain if _importance(i.get("importance")) >= MIN_IMPORTANCE),
+        key=lambda i: -_importance(i.get("importance")),
+    )
+    kept_plain = {id(i) for i in ranked[:MAX_NEW_MEMORIES]}
+    for item in plain:
+        if id(item) not in kept_plain:
+            text = _clean_str(item.get("text"))
+            why = (
+                "too small to keep"
+                if _importance(item.get("importance")) < MIN_IMPORTANCE
+                else f"over the limit of {MAX_NEW_MEMORIES} new memories"
+            )
+            report.dropped.append(f"memory {text!r}: {why}")
+    data = {
+        **data,
+        "memories": [
+            i
+            for i in items
+            if _str_list(i.get("covers")) or not _clean_str(i.get("text")) or id(i) in kept_plain
+        ],
+    }
     each("memories", "memory", memory)
 
     # -- relationships (feels memories + stances) -------------------------------
@@ -916,6 +958,23 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             report.event_notes += 1
 
     each("event_notes", "event note", event_note)
+
+    # -- people notes (one line per person, replaced not stacked) -----------------
+    def people_note(item: dict[str, Any]) -> None:
+        person = resolve(item.get("id")) or resolve(item.get("name"))
+        dot = graph.get_dot(person) if person is not None else None
+        note = _one_line(_clean_str(item.get("note")))
+        if dot is None or dot.kind != "character" or not note:
+            report.dropped.append(f"people note {item!r}: needs someone you've met and a note")
+            return
+        if len(note) > MAX_PERSON_NOTE_CHARS:
+            report.dropped.append(f"people note for {dot.name!r}: too long")
+            return
+        if note != dot.note:
+            graph.update_dot(dot.id, turn=turn, note=note)
+            report.people_notes += 1
+
+    each("people_notes", "people note", people_note)
     return report
 
 

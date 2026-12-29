@@ -833,3 +833,79 @@ def test_a_summary_covers_a_pile_and_keeps_the_old_ones():
     assert "Piles to sum up (small" not in build_writer_prompt(
         graph, _batch(module), agent_name="Mira"
     )
+
+
+# ----------------------------------------------------------------------
+# Smaller desk: filed turns, strict filing, people notes
+# ----------------------------------------------------------------------
+
+
+def test_filed_turns_leave_the_recent_turns():
+    from campaign_rpg_engine.memory_modules.affinity_3.module import FILED_OWN_TURNS_KEPT
+
+    module = _module(FakeWriter())
+    for n in range(1, 11):
+        _say(module, n, n, f"Line {n}.")
+    recent = module.render_recent()
+    # Filed after turn 10: only the newest filed own turns stay word for word.
+    assert "Line 10." in recent and f"Line {10 - FILED_OWN_TURNS_KEPT + 1}." in recent
+    assert f"Line {10 - FILED_OWN_TURNS_KEPT}." not in recent
+    _say(module, 11, 11, "Line 11.")  # unfiled notes always show
+    assert "Line 11." in module.render_recent()
+    # Without filing (a failing writer), nothing is dropped early.
+    stuck = _module(FakeWriter("not json"))
+    for n in range(1, 11):
+        _say(stuck, n, n, f"Line {n}.")
+    assert "Line 1." in stuck.render_recent()
+
+
+def test_strict_filing_keeps_only_the_most_important_few():
+    from campaign_rpg_engine.memory_modules.affinity_3.writer import (
+        MAX_NEW_MEMORIES,
+        MIN_IMPORTANCE,
+    )
+
+    module = _module(FakeWriter())
+    for turn in range(1, 9):
+        _see(module, turn, f'Kai says: "Line {turn} about the key."')
+    memories = [
+        {"text": f"Kai talked about the key ({t}).", "kind": "told", "turns": [t], "importance": t}
+        for t in range(1, 9)
+    ]
+    report = apply_writer_reply(
+        module.graph, parse_writer_reply(_reply(memories=memories)), _batch(module)
+    )
+    kept = sorted(m.importance for m in module.graph.memories)
+    assert kept == list(range(8 - MAX_NEW_MEMORIES + 1, 9))  # the most important ones
+    assert all(i >= MIN_IMPORTANCE for i in kept)
+    assert any("too small" in d for d in report.dropped)
+    assert any("over the limit" in d for d in report.dropped)
+    prompt = build_writer_prompt(module.graph, _batch(module), agent_name="Mira")
+    assert "Talk is not a moment by itself" in prompt
+
+
+def test_people_notes_give_one_line_per_person():
+    module = _module(FakeWriter())
+    _see(module, 3, 'Kai says: "I teach at the market school."')
+    data = parse_writer_reply(
+        _reply(
+            people_notes=[
+                {"id": "agent_kai", "note": "Your teacher from the market school."},
+                {"id": "agent_nobody", "note": "Never met."},
+                {"name": "Kai", "note": "x" * 400},
+            ],
+            relationships=[{"id": "agent_kai", "change": 1, "reason": "Kai offered to teach you."}],
+        )
+    )
+    report = apply_writer_reply(module.graph, data, _batch(module))
+    assert report.people_notes == 1
+    dot = module.graph.get_dot("agent_kai")
+    assert dot is not None and dot.note == "Your teacher from the market school."
+    assert any("too long" in d for d in report.dropped)
+    # The writer sees the note next time (to update it), and the desk shows one line.
+    prompt = build_writer_prompt(module.graph, _batch(module), agent_name="Mira")
+    assert "your note: Your teacher from the market school." in prompt
+    desk = module.render_desk(present=["agent_kai"])
+    line = next(x for x in desk.splitlines() if x.startswith("- Kai: "))
+    assert line.startswith("- Kai: Your teacher from the market school. ")
+    assert "Kai (1)" in line and "Kai offered to teach you (+1)" in line
