@@ -265,7 +265,9 @@ class Affinity3Module:
             self._owner_id = self._owner_id or ctx.observer_id
             entry = self._notebook.append_event(event, zones=ctx.zones, actor_zones=ctx.actor_zones)
             self._note_zones(ctx.zones + ctx.actor_zones)
-            if _wants_reading(event):
+            # No tags close by: no visit list is possible, and memory search
+            # already covers the line's meaning, so there's nothing to read for.
+            if ctx.nearby_tags and _wants_reading(event):
                 self._request_reading(entry.index, event, ctx.nearby_tags)
             self._refresh_recent_start()
             if event.actor_id != AREA_EVENT_ACTOR_ID:

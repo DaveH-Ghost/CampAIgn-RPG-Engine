@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 from campaign_rpg_engine.llm.client import set_concurrent_llm_calls
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
@@ -33,10 +31,8 @@ class FakeReader:
             raise RuntimeError("provider down")
         line = prompt.rsplit("LINE: ", 1)[-1]
         if "?" not in line:
-            return '{"recall": false}'
-        return json.dumps(
-            {"recall": True, "type": "order", "order": 1, "tag": "table", "words": ["Anne"]}
-        )
+            return "no"
+        return "table 1"
 
 
 @pytest.fixture(autouse=True)
@@ -48,20 +44,19 @@ def _fresh_reader():
 
 
 def test_parse_reader_reply():
-    reply = (
-        'Sure: {"recall": true, "type": "Order", "order": "first", "tag": "table", '
-        '"words": ["Anne", "espresso", "Anne", "table", "a", "b", "c", "d"]}'
-    )
-    assert parse_reader_reply(reply, TAGS) == LineReading(
-        type="order", order=1, tag="table", words=("Anne", "espresso", "a", "b", "c")
-    )
-    # A tag that wasn't offered is dropped; an odd type becomes "what".
-    odd = parse_reader_reply('{"recall": true, "type": "why", "tag": "テーブル"}', TAGS)
-    assert odd == LineReading(type="what", tag="")
-    assert parse_reader_reply('{"recall": true, "order": "last"}', TAGS).order == -1
-    assert parse_reader_reply('{"recall": false, "tag": "table"}', TAGS) is None
-    assert parse_reader_reply("no idea", TAGS) is None
-    assert parse_reader_reply("{broken", TAGS) is None
+    assert parse_reader_reply("table 1", TAGS) == LineReading(order=1, tag="table")
+    assert parse_reader_reply("Room -1.", TAGS) == LineReading(order=-1, tag="room")
+    assert parse_reader_reply("- 2", TAGS) == LineReading(order=2)
+    assert parse_reader_reply("kitchen", TAGS) == LineReading(tag="kitchen")
+    assert parse_reader_reply("small room 3", ("small room",)) == LineReading(3, "small room")
+    # A tag that wasn't offered is dropped; with no tag and no position, nothing is kept.
+    assert parse_reader_reply("テーブル 1", TAGS) == LineReading(order=1)
+    assert parse_reader_reply("- 0", TAGS) is None
+    assert parse_reader_reply("no", TAGS) is None
+    assert parse_reader_reply("", TAGS) is None
+    # Old saves with "type" and "words" still load.
+    old = {"type": "order", "order": 2, "words": ["Anne"]}
+    assert LineReading.from_state(old) == LineReading(order=2)
 
 
 def test_prompt_puts_the_fixed_instructions_first():
@@ -113,7 +108,7 @@ def test_one_read_per_line_shared_by_every_listener(background):
     mika, bob = _readings(p["Mika"]), _readings(p["Bob"])
     assert len(reader.prompts) == 1  # one call for both listeners
     assert "TAGS: room, table" in reader.prompts[0]
-    expected = LineReading(type="order", order=1, tag="table", words=("Anne",))
+    expected = LineReading(order=1, tag="table")
     assert list(mika.values()) == [expected] and list(bob.values()) == [expected]
 
     # Not a question: read, but nothing saved.
@@ -134,6 +129,16 @@ def test_one_read_per_line_shared_by_every_listener(background):
     assert s.emit_area_event("Anne collapses.", fact=True).ok
     _readings(p["Mika"])
     assert len(reader.prompts) == 4
+
+
+def test_no_tags_close_by_means_no_read():
+    reader = FakeReader()
+    s, p = _cafe(reader)
+    s.edit_area("cafe", tags=[])
+    s.edit_object([o for o in s.area.objects if o.name == "Table 1"][0].id, tags=[])
+    say = AgentCompoundTurn(reasoning="x", action="none", say="What did the first table order?")
+    assert s.run_compound_turn(say, agent_id=p["Anne"].id).ok
+    assert _readings(p["Mika"]) == {} and reader.prompts == []
 
 
 def test_readings_are_saved_and_a_failed_read_changes_nothing():
