@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import threading
 import uuid
 from collections import OrderedDict
+from collections.abc import Callable
 from typing import TypeVar
 
 from dotenv import load_dotenv
@@ -21,6 +23,8 @@ from pydantic import BaseModel, ValidationError
 from campaign_rpg_engine.llm.prompt_messages import PromptMessages
 from campaign_rpg_engine.llm.token_estimate import prompt_exceeds_max_input
 from campaign_rpg_engine.llm.types import LLMResponse
+
+logger = logging.getLogger(__name__)
 
 
 def _load_environment() -> None:
@@ -93,6 +97,10 @@ class LLMParseError(ValueError):
     def __init__(self, message: str, *, raw_response: str | None = None):
         super().__init__(message)
         self.raw_response = raw_response
+
+
+class LLMEmptyReplyError(RuntimeError):
+    """The model sent back nothing. Retried once, like a reply that can't be parsed."""
 
 
 class PromptTooLargeError(RuntimeError):
@@ -1092,7 +1100,48 @@ def _parse_structured_json(schema: type[T], content: str, *, unwrap: bool = Fals
             ) from second_exc
 
 
+def _retry_once(call: Callable[[], LLMResponse], what: str) -> LLMResponse:
+    """Run *call*; if the reply is bad (can't be parsed, cut off by the cap, or
+    empty), ask once more. Network errors, timeouts and rate limits are retried
+    by the client itself (``LLM_MAX_RETRIES``); a prompt that's too big is not
+    retried (the same prompt would fail again)."""
+    try:
+        return call()
+    except (LLMParseError, LLMEmptyReplyError) as first:
+        logger.warning("%s: bad AI reply, trying once more (%s)", what, str(first)[:200])
+    try:
+        return call()
+    except LLMParseError as second:
+        raise LLMParseError(
+            f"{second} (failed twice)", raw_response=second.raw_response
+        ) from second
+    except LLMEmptyReplyError as second:
+        raise LLMEmptyReplyError(f"{second} (failed twice)") from second
+
+
 def get_structured_turn(
+    prompt: str | PromptMessages,
+    schema: type[T],
+    model: str | None = None,
+    temperature: float = 0.7,
+    response_schema: dict | None = None,
+    max_tokens: int | None = None,
+) -> LLMResponse:
+    """Send prompt to LLM and parse JSON into the given Pydantic schema.
+
+    A bad reply (invalid JSON, ``ERR:REPLY_TOO_LONG``, empty) is asked for once
+    more; if the second one is bad too, its error is raised with
+    "(failed twice)". See :func:`_structured_turn_once`.
+    """
+    return _retry_once(
+        lambda: _structured_turn_once(
+            prompt, schema, model, temperature, response_schema, max_tokens
+        ),
+        "turn",
+    )
+
+
+def _structured_turn_once(
     prompt: str | PromptMessages,
     schema: type[T],
     model: str | None = None,
@@ -1134,7 +1183,7 @@ def get_structured_turn(
 
     content = response.choices[0].message.content
     if not content:
-        raise RuntimeError("LLM returned empty content")
+        raise LLMEmptyReplyError("LLM returned empty content")
 
     content = _strip_json_wrapper(content)
     parsed, content = _parse_structured_json(
@@ -1168,6 +1217,22 @@ def get_text_completion(
 ) -> LLMResponse:
     """Send prompt to LLM; entire message content is the response text.
 
+    A bad reply (cut off by the cap, or empty) is asked for once more. See
+    :func:`_text_completion_once`.
+    """
+    return _retry_once(
+        lambda: _text_completion_once(prompt, model, temperature, max_tokens), "text"
+    )
+
+
+def _text_completion_once(
+    prompt: str,
+    model: str | None = None,
+    temperature: float = 0.7,
+    max_tokens: int | None = None,
+) -> LLMResponse:
+    """Send prompt to LLM; entire message content is the response text.
+
     *max_tokens* caps this reply (default: :func:`get_llm_max_reply_tokens`); a
     reply cut off by the cap raises ``LLMParseError`` (``ERR:REPLY_TOO_LONG``).
     """
@@ -1191,7 +1256,7 @@ def get_text_completion(
 
     content = response.choices[0].message.content
     if not content or not content.strip():
-        raise RuntimeError("LLM returned empty content")
+        raise LLMEmptyReplyError("LLM returned empty content")
 
     text = content.strip()
     usage = getattr(response, "usage", None)

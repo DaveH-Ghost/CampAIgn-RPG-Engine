@@ -121,3 +121,69 @@ def test_line_reader_uses_its_own_small_cap(monkeypatch):
     # Through the shared reader, a cut-off read just means no label.
     reading = line_reader._read("Who was first?", ("table",), line_reader.call_line_reader, 1)
     assert reading is None
+
+
+def _fake_sequence(monkeypatch, replies: list[tuple[str, str]]) -> list[dict]:
+    """A fake client that answers with each (content, finish_reason) in turn."""
+    calls: list[dict] = []
+
+    def make(content, reason):
+        message = type("Message", (), {"content": content})()
+        choice = type("Choice", (), {"message": message, "finish_reason": reason})()
+        return type("Response", (), {"choices": [choice], "usage": None})()
+
+    class Completions:
+        @staticmethod
+        def create(**kwargs):
+            calls.append(kwargs)
+            return make(*replies[min(len(calls), len(replies)) - 1])
+
+    class Client:
+        chat = type("Chat", (), {"completions": Completions()})()
+
+    monkeypatch.setenv("LLM_MAX_INPUT_TOKENS", "1000000")
+    monkeypatch.delenv("LLM_MAX_REPLY_TOKENS", raising=False)
+    monkeypatch.setattr(client_mod, "get_llm_client", lambda: Client())
+    return calls
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [("not json at all", "stop"), ('{"reasoning": "loop loop', "length"), ("", "stop")],
+    ids=["invalid-json", "cut-off", "empty"],
+)
+def test_a_bad_reply_is_asked_for_once_more(monkeypatch, bad):
+    calls = _fake_sequence(monkeypatch, [bad, (GOOD_TURN, "stop")])
+    assert get_structured_turn("prompt", AgentCompoundTurn).parsed.action == "none"
+    assert len(calls) == 2
+
+
+def test_two_bad_replies_fail_and_say_so(monkeypatch):
+    calls = _fake_sequence(monkeypatch, [("not json", "stop"), ("still not json", "stop")])
+    with pytest.raises(LLMParseError) as error:
+        get_structured_turn("prompt", AgentCompoundTurn)
+    assert len(calls) == 2
+    assert "ERR:INVALID_JSON" in str(error.value) and "(failed twice)" in str(error.value)
+    assert error.value.raw_response == "still not json"
+
+    calls = _fake_sequence(monkeypatch, [("", "stop"), ("table 1", "stop")])
+    assert get_text_completion("prompt").parsed == "table 1"
+    assert len(calls) == 2
+    _fake_sequence(monkeypatch, [("", "stop")])
+    with pytest.raises(client_mod.LLMEmptyReplyError, match="failed twice"):
+        get_text_completion("prompt")
+
+
+def test_other_errors_are_not_retried_here(monkeypatch):
+    from campaign_rpg_engine.llm.client import PromptTooLargeError
+
+    tries = []
+
+    def too_big(*args, **kwargs):
+        tries.append(1)
+        raise PromptTooLargeError(200_000, 100_000)
+
+    monkeypatch.setattr(client_mod, "_structured_turn_once", too_big)
+    with pytest.raises(PromptTooLargeError):
+        get_structured_turn("prompt", AgentCompoundTurn)
+    assert tries == [1]
