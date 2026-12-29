@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from campaign_rpg_engine.llm.token_estimate import estimate_prompt_tokens
+from campaign_rpg_engine.memory_modules.affinity_3 import vectors as vectors_mod
 from campaign_rpg_engine.memory_modules.affinity_3 import writer as writer_mod
 from campaign_rpg_engine.memory_modules.affinity_3.desk import (
     HERE_SHARE,
@@ -41,6 +42,7 @@ from campaign_rpg_engine.memory_modules.affinity_3.desk import (
 )
 from campaign_rpg_engine.memory_modules.affinity_3.graph import Graph
 from campaign_rpg_engine.memory_modules.affinity_3.notebook import Notebook, NotebookEntry
+from campaign_rpg_engine.memory_modules.affinity_3.vectors import Embedder, MemoryIndex, pack
 from campaign_rpg_engine.memory_modules.affinity_3.writer import (
     ApplyReport,
     MemoryWriter,
@@ -106,6 +108,27 @@ def validate_writer_trigger_tokens(value: int) -> None:
 MAX_LORE_TITLES = 40
 """Lore titles kept for the writer (the rest are left out)."""
 
+# Memory search (Step 7). Similarity alone doesn't separate right from wrong
+# well (tested Dec 2026: right answers 0.54-0.77, the 10th-best wrong one
+# 0.41-0.66), so hits are taken by rank, with a floor and a gap from the best.
+WRITER_SEARCH_LIMIT = 6
+"""Memories found by meaning added to what the writer sees (it costs the writer
+a few lines; it stops repeats)."""
+WRITER_SEARCH_MIN = 0.5
+WRITER_SEARCH_WITHIN = 0.12
+DESK_RECALL_LIMIT = 2
+"""Memories recalled by meaning onto the desk at a re-pick (desk room is dear)."""
+DESK_RECALL_MIN = 0.6
+DESK_RECALL_WITHIN = 0.05
+MAX_QUERY_PIECES = 16
+"""The notes are searched in up to this many pieces (one per turn or group of
+turns), all in one embedding call, so one long blob doesn't blur the meaning."""
+DESK_QUERY_ENTRIES = 8
+"""Newest notebook entries used to recall memories for the desk."""
+EMBED_PAUSE_TURNS = 10
+"""After a failed embedding call, memory search pauses this many session turns."""
+MAX_EMBED_BATCH = 64
+
 
 @dataclass(frozen=True)
 class _WriterJob:
@@ -146,6 +169,9 @@ class Affinity3Module:
     """Run the writer on a background thread when concurrent LLM calls are on."""
     writer: MemoryWriter | None = field(default=None, repr=False, compare=False)
     """``writer(prompt, *, turn_number) -> reply``; None means the real AI call."""
+    embedder: Embedder | None = field(default=None, repr=False, compare=False)
+    """``embedder(texts) -> (model, vectors) | None``; None means the provider's
+    embedding model (``*_EMBED_MODEL``)."""
 
     _notebook: Notebook = field(default_factory=Notebook, repr=False)
     _graph: Graph = field(default_factory=Graph, repr=False)
@@ -168,6 +194,9 @@ class Affinity3Module:
     _present: tuple[str, ...] = field(default=(), repr=False)
     _directory: dict[str, str] = field(default_factory=dict, repr=False)
     _lore_titles: tuple[str, ...] = field(default=(), repr=False)
+    _index: MemoryIndex = field(default_factory=MemoryIndex, repr=False)
+    """Memory search vectors (saved)."""
+    _embed_paused_until: int = field(default=-1, repr=False, compare=False)
     """People met: engine agent id -> name (never the owner)."""
     _generation: int = field(default=0, repr=False, compare=False)
     _writer_running: bool = field(default=False, repr=False, compare=False)
@@ -286,6 +315,7 @@ class Affinity3Module:
                 entries = list(self._notebook.entries[job.start : job.end])
             chunks = split_entries(entries, self.writer_max_input_tokens, estimate_prompt_tokens)
             for chunk in chunks:
+                searched = self._search_for_writer(chunk)
                 with self._state_lock:
                     if not self._job_still_valid(job, chunk[0].index):
                         return
@@ -299,6 +329,7 @@ class Affinity3Module:
                         appearance=self._appearance,
                         present=self._present,
                         lore_titles=self._lore_titles,
+                        searched=searched,
                     )
                 write = self.writer or writer_mod.call_memory_writer
                 raw = write(prompt, turn_number=turn)
@@ -339,6 +370,127 @@ class Affinity3Module:
                     # Notes that piled up during this run may already be due. Still
                     # under the lock, so a waiter sees either this run or the next.
                     self._maybe_run_writer(sync_allowed=False)
+
+    # ------------------------------------------------------------------
+    # Memory search (vectors)
+    # ------------------------------------------------------------------
+
+    @property
+    def memory_index(self) -> MemoryIndex:
+        return self._index
+
+    def _embed(self, texts: list[str]) -> tuple[str, list[list[float]]] | None:
+        """One embedding call, or None (no model, paused after a failure, or failed).
+
+        Never raises and never holds the state lock (it's a network call).
+        """
+        if not texts:
+            return None
+        with self._state_lock:
+            if self._notebook.last_session_turn < self._embed_paused_until:
+                return None
+        try:
+            result = (self.embedder or vectors_mod.call_embedder)(texts)
+        except Exception as exc:  # noqa: BLE001 - search is optional; play goes on
+            from campaign_rpg_engine.llm.memory_summary import log_consolidation_error
+
+            with self._state_lock:
+                self._embed_paused_until = self._notebook.last_session_turn + EMBED_PAUSE_TURNS
+            try:
+                log_consolidation_error(
+                    "Affinity 3 memory search failed; keyword matching until it retries",
+                    exc,
+                    turn_number=self._notebook.last_session_turn,
+                    phase="memory_search",
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+        if result is None or len(result[1]) != len(texts):
+            return None
+        return result
+
+    @staticmethod
+    def _query_pieces(entries: list[NotebookEntry]) -> list[str]:
+        """Notes as up to :data:`MAX_QUERY_PIECES` pieces, one per turn (or group)."""
+        groups: list[list[str]] = []
+        last_turn: int | None = None
+        for entry in entries:
+            text = entry.text.strip()
+            if not text:
+                continue
+            if not groups or entry.session_turn != last_turn:
+                groups.append([])
+                last_turn = entry.session_turn
+            groups[-1].append(text)
+        size = max(1, -(-len(groups) // MAX_QUERY_PIECES))
+        return [
+            "\n".join(line for group in groups[i : i + size] for line in group)
+            for i in range(0, len(groups), size)
+        ]
+
+    def _search_for_writer(
+        self, chunk: list[NotebookEntry], *, retry: bool = True
+    ) -> tuple[str, ...]:
+        """Index memories that have no vector yet and search them with the notes,
+        in one embedding call. Returns the ids found (empty when search is off).
+        When the embedding model changed, old vectors are dropped and it runs once
+        more to rebuild them."""
+        pieces = self._query_pieces(chunk)
+        with self._state_lock:
+            active = self._graph.active_memories()
+            missing = [m for m in active if not self._index.has(m.id)][:MAX_EMBED_BATCH]
+            if len(self._index) == 0 and not missing:
+                return ()
+        result = self._embed(pieces + [m.text for m in missing])
+        if result is None:
+            return ()
+        model, vecs = result
+        with self._state_lock:
+            changed = bool(self._index.model) and self._index.model != model
+            self._index.use_model(model)
+        if changed:
+            return self._search_for_writer(chunk, retry=False) if retry else ()
+        with self._state_lock:
+            for memory, vec in zip(missing, vecs[len(pieces) :]):
+                self._index.add(memory.id, vec)
+            hits = self._index.search(
+                [pack(v) for v in vecs[: len(pieces)]],
+                (m.id for m in self._graph.active_memories()),
+                limit=WRITER_SEARCH_LIMIT,
+                min_similarity=WRITER_SEARCH_MIN,
+                within_best=WRITER_SEARCH_WITHIN,
+            )
+        return tuple(memory_id for memory_id, _sim in hits)
+
+    def _recall_for_desk(self, present: list[str]) -> tuple[str, ...]:
+        """At a desk re-pick: memories close in meaning to the last few turns.
+
+        Only runs when the desk will be picked again anyway (graph changed,
+        someone came or left, something named), so the prompt stays stable
+        between re-picks and the call is rare.
+        """
+        with self._state_lock:
+            if len(self._index) == 0 or not self._pick_needed(present):
+                return ()
+            model = self._index.model
+            pieces = [
+                e.text.strip()
+                for e in self._notebook.entries[-DESK_QUERY_ENTRIES:]
+                if e.text.strip()
+            ]
+        result = self._embed(pieces)
+        if result is None or result[0] != model:
+            return ()
+        with self._state_lock:
+            hits = self._index.search(
+                [pack(v) for v in result[1]],
+                (m.id for m in self._graph.active_memories()),
+                limit=DESK_RECALL_LIMIT,
+                min_similarity=DESK_RECALL_MIN,
+                within_best=DESK_RECALL_WITHIN,
+            )
+        return tuple(memory_id for memory_id, _sim in hits)
 
     def _wait_for_writer(self) -> None:
         """Wait for background writer runs, including one a finished run started."""
@@ -521,10 +673,18 @@ class Affinity3Module:
                     break
         return "\n".join(entry.text for entry in entries[start:])
 
-    def _ensure_pick(self, present: list[str]) -> DeskPick:
+    def _pick_needed(self, present: list[str]) -> bool:
+        dots = self._graph.dots()
+        present_key = tuple(sorted({p for p in present if p in dots}))
+        pick = self._pick
+        return pick is None or not pick.matches(
+            self._graph.version, present_key, self._named_with_memories(dots)
+        )
+
+    def _ensure_pick(self, present: list[str], recalled: tuple[str, ...] = ()) -> DeskPick:
         """Re-pick parts 1 and 2 only when the graph changed, someone came or left,
         or something with memories behind it was just named (old memories come
-        back the moment they matter)."""
+        back the moment they matter). *recalled*: memories found by meaning."""
         dots = self._graph.dots()
         present_key = tuple(sorted({p for p in present if p in dots}))
         named = self._named_with_memories(dots)
@@ -537,6 +697,7 @@ class Affinity3Module:
             now=now,
             present=present_key,
             named=named,
+            recalled=recalled,
             key_budget=self.key_budget,
             here_budget=self.here_budget,
         )
@@ -555,8 +716,9 @@ class Affinity3Module:
         *present* is the ids of the people the owner can see. With an empty
         graph this is just the recent turns.
         """
+        recalled = self._recall_for_desk(list(present))
         with self._state_lock:
-            pick = self._ensure_pick(list(present))
+            pick = self._ensure_pick(list(present), recalled)
             sections = render_pick_sections(self._graph, pick)
             recent = self._recent_lines(self._recent_start)
         lines: list[str] = []
@@ -600,6 +762,7 @@ class Affinity3Module:
                     "notebook": self._notebook.export_state(),
                     "graph": self._graph.export_state(),
                     "desk_pick": self._pick.export_state() if self._pick else None,
+                    "memory_index": self._index.export_state(),
                 }
             )
 
@@ -613,6 +776,7 @@ class Affinity3Module:
             self._notebook = notebook
             self._graph = graph
             self._pick = DeskPick.from_state(data.get("desk_pick"))
+            self._index = MemoryIndex.from_state(data.get("memory_index"))
             self._total_turns = int(data.get("total_turns") or 0)
             self._recent_start = min(int(data.get("recent_start") or 0), len(notebook))
             interval = int(data.get("writer_interval", DEFAULT_WRITER_INTERVAL))

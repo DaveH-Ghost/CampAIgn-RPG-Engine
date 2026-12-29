@@ -193,8 +193,14 @@ def build_writer_prompt(
     appearance: str = "",
     present: Iterable[str] = (),
     lore_titles: Sequence[str] = (),
+    searched: Sequence[str] = (),
 ) -> str:
-    """Prompt for one writer call. Instructions and identity first (cache-friendly)."""
+    """Prompt for one writer call. Instructions and identity first (cache-friendly).
+
+    *searched* is memory ids found by meaning (memory search) for these notes;
+    they join the memories already shown, so the writer sees related memories
+    from any time, in any wording or language, and doesn't file them again.
+    """
     name = agent_name or "this character"
     present_ids = [p for p in present if p != batch.owner_id]
     matter = _dots_that_matter(graph, batch, present_ids)
@@ -233,6 +239,12 @@ def build_writer_prompt(
             if memory.id not in shown_ids:
                 shown.append(memory)
                 shown_ids.add(memory.id)
+    active = {m.id: m for m in graph.active_memories()}
+    for memory_id in searched:
+        memory = active.get(memory_id)
+        if memory is not None and memory.id not in shown_ids:
+            shown.append(memory)
+            shown_ids.add(memory.id)
     shown.sort(key=lambda m: (m.created_turn, m.id))
     recent_lines = [f"- (id {m.id}) [turn {m.turns[-1]}] {m.text}" for m in shown]
     pile_block = _pile_block(graph)

@@ -54,7 +54,14 @@ def _fake_client(calls, rows):
             calls.append(kwargs)
             return type("R", (), {"data": rows})()
 
-    return type("C", (), {"embeddings": Embeddings()})()
+    class Client:
+        embeddings = Embeddings()
+
+        def with_options(self, **kwargs):
+            calls.append({"options": kwargs})
+            return self
+
+    return Client()
 
 
 def test_get_embeddings_keeps_order_and_uses_the_model(monkeypatch):
@@ -62,7 +69,10 @@ def test_get_embeddings_keeps_order_and_uses_the_model(monkeypatch):
     rows = [_Row(1, [0.0, 1.0]), _Row(0, [1.0, 0.0])]
     monkeypatch.setattr(llm, "get_llm_client", lambda: _fake_client(calls, rows))
     assert get_embeddings(["a", "b"]) == [[1.0, 0.0], [0.0, 1.0]]
-    assert calls == [{"model": DEFAULT_OPENROUTER_EMBED_MODEL, "input": ["a", "b"]}]
+    assert calls == [
+        {"options": {"timeout": llm.DEFAULT_EMBED_TIMEOUT, "max_retries": 0}},
+        {"model": DEFAULT_OPENROUTER_EMBED_MODEL, "input": ["a", "b"]},
+    ]
     assert get_embeddings([]) == []
 
 

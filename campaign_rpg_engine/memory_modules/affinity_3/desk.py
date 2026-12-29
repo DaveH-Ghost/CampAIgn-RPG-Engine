@@ -63,6 +63,9 @@ MAX_HERE_MEMORIES = 8
 USAGE_BONUS_STEP = 0.1
 USAGE_BONUS_CAP = 1.0
 
+RECALL_MIN_IMPORTANCE = 4
+"""Memories recalled by meaning (memory search) need at least this importance."""
+HERE_RECALL_BONUS = 2.0
 HERE_RECENCY_BONUS = 3.0
 HERE_FOCUS_BONUS = 2.0
 NAMED_TURNS = 3
@@ -232,10 +235,16 @@ def pick_desk(
     now: int,
     present: Iterable[str],
     named: Iterable[str] = (),
+    recalled: Iterable[str] = (),
     key_budget: int,
     here_budget: int,
 ) -> DeskPick:
-    """Choose the key memories and the here-and-now lines within their budgets."""
+    """Choose the key memories and the here-and-now lines within their budgets.
+
+    *recalled* is memory ids that memory search found close in meaning to the
+    last few turns: like something just named, they come back however faded
+    (if important enough), even with nobody linked to them present.
+    """
     dots = graph.dots()
     present_ids = tuple(sorted(dot_id for dot_id in set(present) if dot_id in dots))
     named_ids = tuple(sorted({dot_id for dot_id in named if dot_id in dots}))
@@ -296,6 +305,7 @@ def pick_desk(
 
     ranked: list[tuple[float, GraphMemory]] = []
     named_set = set(named_ids)
+    recalled_set = set(recalled)
     # Feelings about someone with a person line are shown there, as reasons.
     with_line = {line.ref for line in relationship_lines}
     for memory in graph.active_memories():
@@ -304,17 +314,21 @@ def pick_desk(
         if memory.kind == "feels" and with_line.intersection(memory.about):
             continue
         hits = len(focus.intersection(memory.about))
-        if not hits:
+        by_meaning = memory.id in recalled_set and memory.importance >= RECALL_MIN_IMPORTANCE
+        if not hits and not by_meaning:
             continue
         score = desk_score(memory, now, graph.usage(memory.id).times_used)
         # Fading decides what shows unprompted. Something just named brings back
-        # its memories however old, if they were ever worth it (importance 3+).
-        recalled = bool(named_set.intersection(memory.about)) and (
-            memory.importance >= HERE_MIN_SCORE
+        # its memories however old, if they were ever worth it (importance 3+);
+        # so does a memory close in meaning to the moment.
+        recalled = by_meaning or (
+            bool(named_set.intersection(memory.about)) and memory.importance >= HERE_MIN_SCORE
         )
         if score < HERE_MIN_SCORE and not recalled:
             continue
         rank = score + HERE_RECENCY_BONUS * fade_factor(memory, now) + HERE_FOCUS_BONUS * hits
+        if by_meaning:
+            rank += HERE_RECALL_BONUS
         ranked.append((rank, memory))
     for _rank, memory in sorted(ranked, key=lambda rm: (-rm[0], -rm[1].created_turn, rm[1].id)):
         if len(here_memories) >= MAX_HERE_MEMORIES:

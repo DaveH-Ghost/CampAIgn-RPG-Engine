@@ -46,6 +46,10 @@ DEFAULT_FEATHERLESS_MODEL = "deepseek-ai/DeepSeek-V4-Flash"
 # Only OpenRouter has a tested default; on other providers memory search stays
 # off (keyword fallback) until the matching *_EMBED_MODEL is set.
 DEFAULT_OPENROUTER_EMBED_MODEL = "qwen/qwen3-embedding-8b"
+# Embedding calls are small: a short limit and no retry, so a dead provider
+# never stalls a turn (memory search just falls back to keyword matching).
+DEFAULT_EMBED_TIMEOUT = 20.0
+DEFAULT_LOCAL_EMBED_TIMEOUT = 60.0
 EMBED_MODEL_ENV = {
     "openrouter": "OPENROUTER_EMBED_MODEL",
     "featherless": "FEATHERLESS_EMBED_MODEL",
@@ -333,8 +337,14 @@ def get_embeddings(texts: list[str]) -> list[list[float]] | None:
         return None
     if not texts:
         return []
+    timeout = (
+        DEFAULT_LOCAL_EMBED_TIMEOUT
+        if get_llm_provider() == PROVIDER_LOCAL
+        else DEFAULT_EMBED_TIMEOUT
+    )
     try:
-        response = get_llm_client().embeddings.create(model=model, input=list(texts))
+        client = get_llm_client().with_options(timeout=timeout, max_retries=0)
+        response = client.embeddings.create(model=model, input=list(texts))
     except Exception as exc:  # noqa: BLE001 - reclassify timeouts / concurrency like chat calls
         _reraise_classified_api_error(exc)
         raise

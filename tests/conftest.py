@@ -31,3 +31,14 @@ def _no_ai_memory_writer():
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(writer, "call_memory_writer", lambda prompt, *, turn_number=0: "{}")
         yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_real_embeddings():
+    """Affinity 3's memory search never calls a real embedding model in tests
+    (search stays off unless a test passes its own embedder)."""
+    from campaign_rpg_engine.memory_modules.affinity_3 import vectors
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(vectors, "call_embedder", lambda texts: None)
+        yield
