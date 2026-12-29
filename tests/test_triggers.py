@@ -237,3 +237,27 @@ def test_compound_turn_shares_trigger_dedupe():
 
     assert record.ok
     assert len([ev for ev in session.area.recent_events if "trap" in ev.text.lower()]) == 1
+
+
+def test_trigger_handler_knows_the_tile_stepped_from():
+    from campaign_rpg_engine.interaction_handlers.registry import (
+        clear_handlers_for_tests,
+        register_interaction_handler,
+    )
+    from campaign_rpg_engine.triggers import last_step_from
+
+    seen: list = []
+    register_interaction_handler(
+        "test_step_from", lambda s, a, ag, o, act: seen.append(last_step_from(ag))
+    )
+    try:
+        session = _session_with_trap_at((2, 0))
+        trap = session.area.get_object_by_id("obj_trap_01")
+        trap.actions["trip"].handler_id = "test_step_from"
+        agent = session.get_active_agent()
+        agent.position, agent.move_speed = (0, 0), 4
+        do_move(agent, area=session.area, target="4,0", session=session, trigger_fired=set())
+        assert seen == [(1, 0)]
+        assert last_step_from(agent) is None  # only during the walk
+    finally:
+        clear_handlers_for_tests()

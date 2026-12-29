@@ -19,6 +19,15 @@ if TYPE_CHECKING:
 
 TriggerFiredSet = set[tuple[str, str, str]]
 
+_STEP_FROM: dict[str, tuple[int, int]] = {}
+"""Agent id -> the tile they stepped from, while a path walk fires triggers."""
+
+
+def last_step_from(agent: Agent) -> tuple[int, int] | None:
+    """The tile *agent* just stepped from, for a trigger handler during a path walk
+    (e.g. ice that slides you on in the same direction). None outside a walk."""
+    return _STEP_FROM.get(agent.id)
+
 
 def advance_agent_along_path(
     agent: Agent,
@@ -38,11 +47,15 @@ def advance_agent_along_path(
         return agent.position, False
 
     halted = False
-    for tile in path[1:]:
-        agent.position = tile
-        if evaluate_triggers_at_position(session, agent, area, trigger_fired):
-            halted = True
-            break
+    try:
+        for tile in path[1:]:
+            _STEP_FROM[agent.id] = agent.position
+            agent.position = tile
+            if evaluate_triggers_at_position(session, agent, area, trigger_fired):
+                halted = True
+                break
+    finally:
+        _STEP_FROM.pop(agent.id, None)
     return agent.position, halted
 
 
