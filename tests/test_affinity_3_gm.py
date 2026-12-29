@@ -164,3 +164,31 @@ def test_rename_through_the_cli_path_too():
     assert result.ok, result.message
     session._rename_agent_in_index(result.old_name_lower, result.agent)
     assert sage.memory.module.graph.get_dot(kai.id).name == "Kaito"
+
+
+def test_prompt_preview_does_not_count_as_use():
+    from campaign_rpg_engine.memory_modules.base import MemoryRecordContext
+    from campaign_rpg_engine.turn_record import TurnRecord
+
+    module = _module()
+    mid = module.gm_add_memory(
+        "Kai waved at you.", "saw", importance=4, about=["agent_kai"], names={"agent_kai": "Kai"}
+    )
+    module.render_desk(present=["agent_kai"])  # e.g. a GM preview
+    module.render_desk(present=["agent_kai"])
+    assert module.graph.usage(mid).times_used == 0
+    saved = module.export_state()
+
+    module.record_turn(
+        TurnRecord(turn_number=1, steps=[], result="You wait.", reasoning=""),
+        MemoryRecordContext(agent_id="agent_me", turn_number=1, agent_name="Sage", session_turn=1),
+    )
+    assert module.graph.usage(mid).times_used == 1
+    module.record_turn(
+        TurnRecord(turn_number=2, steps=[], result="You wait.", reasoning=""),
+        MemoryRecordContext(agent_id="agent_me", turn_number=2, agent_name="Sage", session_turn=2),
+    )
+    assert module.graph.usage(mid).times_used == 1  # same pick: counted once
+
+    loaded = create_module_from_state("affinity_3", saved)
+    assert loaded.graph.usage(mid).times_used == 0

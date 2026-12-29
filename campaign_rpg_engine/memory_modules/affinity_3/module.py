@@ -183,6 +183,8 @@ class Affinity3Module:
     _recent_start: int = field(default=0, repr=False)
     # Desk parts 1 and 2 as last picked (saved, so a loaded game shows the same desk).
     _pick: DeskPick | None = field(default=None, repr=False)
+    _pick_marked: bool = field(default=False, repr=False)
+    """Whether the current pick's memories were counted as used (saved)."""
     # Memory writer state.
     _filed_upto: int = field(default=0, repr=False)
     """Notebook entries before this index have been filed into the graph."""
@@ -216,6 +218,8 @@ class Affinity3Module:
 
     def record_turn(self, record: TurnRecord, ctx: MemoryRecordContext) -> None:
         with self._state_lock:
+            # The desk this turn was played with counts as used now.
+            self._mark_pick_used()
             session_turn = ctx.session_turn
             if session_turn is None:
                 session_turn = self._notebook.last_session_turn
@@ -702,14 +706,23 @@ class Affinity3Module:
             key_budget=self.key_budget,
             here_budget=self.here_budget,
         )
+        self._pick = pick
+        self._pick_marked = False
+        return pick
+
+    def _mark_pick_used(self) -> None:
+        """Count the desk's memories as used, once per pick, when the character
+        actually takes a turn with it (a GM prompt preview doesn't count)."""
+        pick = self._pick
+        if pick is None or self._pick_marked:
+            return
         for line in pick.key_lines:
             if line.kind == "memory":
-                self._graph.mark_used(line.ref, now, relevant=False)
+                self._graph.mark_used(line.ref, pick.picked_turn, relevant=False)
         for line in pick.here_lines:
             if line.kind == "memory":
-                self._graph.mark_used(line.ref, now, relevant=True)
-        self._pick = pick
-        return pick
+                self._graph.mark_used(line.ref, pick.picked_turn, relevant=True)
+        self._pick_marked = True
 
     def render_desk(self, *, present: list[str] | tuple[str, ...] = ()) -> str:
         """The whole desk: key memories, here and now, recent turns, within ``desk_budget``.
@@ -993,6 +1006,7 @@ class Affinity3Module:
                     "notebook": self._notebook.export_state(),
                     "graph": self._graph.export_state(),
                     "desk_pick": self._pick.export_state() if self._pick else None,
+                    "desk_pick_marked": self._pick_marked,
                     "memory_index": self._index.export_state(),
                 }
             )
@@ -1007,6 +1021,7 @@ class Affinity3Module:
             self._notebook = notebook
             self._graph = graph
             self._pick = DeskPick.from_state(data.get("desk_pick"))
+            self._pick_marked = bool(data.get("desk_pick_marked", True))
             self._index = MemoryIndex.from_state(data.get("memory_index"))
             self._total_turns = int(data.get("total_turns") or 0)
             self._recent_start = min(int(data.get("recent_start") or 0), len(notebook))
