@@ -860,10 +860,15 @@ class Affinity3Module:
                 },
             }
 
-    def _gm_turn(self) -> int:
-        return self._notebook.last_session_turn
+    def _gm_turn(self, turn: int | None = None) -> int:
+        """The session turn a GM edit happens at: the host's turn when given (a
+        character created mid-game has an empty notebook), never before the notebook."""
+        now = self._notebook.last_session_turn
+        return now if turn is None else max(now, int(turn))
 
-    def _ensure_person_dot(self, agent_id: str, names: dict[str, str]) -> str:
+    def _ensure_person_dot(
+        self, agent_id: str, names: dict[str, str], turn: int | None = None
+    ) -> str:
         """A character dot for *agent_id* (made from the directory or *names*)."""
         resolved = self._graph.resolve(agent_id)
         if self._graph.has_dot(resolved):
@@ -873,7 +878,7 @@ class Affinity3Module:
             raise ValueError(f"Unknown person {agent_id!r}.")
         if agent_id == self._owner_id:
             raise ValueError("A memory can't be about its own owner.")
-        self._graph.add_dot("character", name, dot_id=agent_id, turn=self._gm_turn())
+        self._graph.add_dot("character", name, dot_id=agent_id, turn=self._gm_turn(turn))
         return agent_id
 
     def gm_add_memory(
@@ -886,17 +891,19 @@ class Affinity3Module:
         names: dict[str, str] | None = None,
         told_by: str | None = None,
         change: int | None = None,
+        turn: int | None = None,
     ) -> str:
         """GM: file a memory by hand (also used for starting memories).
 
         *about* and *told_by* are agent (or dot) ids; *names* gives names for
-        people this character hasn't met yet. Returns the new memory id.
+        people this character hasn't met yet; *turn* is the session turn (so a
+        starting memory isn't dated to turn 0 mid-game). Returns the new memory id.
         """
         names = dict(names or {})
         with self._state_lock:
-            about_ids = [self._ensure_person_dot(a, names) for a in about if a]
-            teller = self._ensure_person_dot(told_by, names) if told_by else None
-            turn = self._gm_turn()
+            turn = self._gm_turn(turn)
+            about_ids = [self._ensure_person_dot(a, names, turn) for a in about if a]
+            teller = self._ensure_person_dot(told_by, names, turn) if told_by else None
             memory = self._graph.add_memory(
                 text,
                 kind,
@@ -916,24 +923,32 @@ class Affinity3Module:
         text: str | None = None,
         importance: int | None = None,
         change: int | None = None,
+        turn: int | None = None,
     ) -> str:
         """GM: correct a memory (a corrected copy replaces it). Returns the new id."""
         with self._state_lock:
             memory = self._graph.edit_memory(
-                memory_id, turn=self._gm_turn(), text=text, importance=importance, change=change
+                memory_id,
+                turn=self._gm_turn(turn),
+                text=text,
+                importance=importance,
+                change=change,
             )
             return memory.id
 
-    def gm_remove_memory(self, memory_id: str) -> None:
+    def gm_remove_memory(self, memory_id: str, *, turn: int | None = None) -> None:
         """GM: take a memory out (kept in the save, hidden everywhere)."""
         with self._state_lock:
-            self._graph.remove_memory(memory_id, turn=self._gm_turn())
+            self._graph.remove_memory(memory_id, turn=self._gm_turn(turn))
 
-    def gm_set_person_note(self, agent_id: str, note: str, *, name: str = "") -> None:
+    def gm_set_person_note(
+        self, agent_id: str, note: str, *, name: str = "", turn: int | None = None
+    ) -> None:
         """GM: set what this character knows about someone (their person note)."""
         with self._state_lock:
-            dot_id = self._ensure_person_dot(agent_id, {agent_id: name} if name else {})
-            self._graph.update_dot(dot_id, turn=self._gm_turn(), note=note.strip())
+            turn = self._gm_turn(turn)
+            dot_id = self._ensure_person_dot(agent_id, {agent_id: name} if name else {}, turn)
+            self._graph.update_dot(dot_id, turn=turn, note=note.strip())
 
     # ------------------------------------------------------------------
     # Save / load / undo

@@ -112,3 +112,12 @@ def test_overview_reads_without_changing_anything():
     module.gm_remove_memory(mid)
     row = next(m for m in module.memory_overview()["memories"] if m["id"] == mid)
     assert row["status"] == "removed"
+
+
+def test_starting_memory_mid_game_is_dated_now():
+    module = _module()
+    mid = module.gm_add_memory("You grew up by the sea.", "did", importance=6, turn=50)
+    memory = module.graph.get_memory(mid)
+    assert memory.turns == (50,) and memory.created_turn == 50
+    # Still on the desk at turn 50 (not faded as if from turn 0).
+    assert "grew up by the sea" in module.render_desk()
