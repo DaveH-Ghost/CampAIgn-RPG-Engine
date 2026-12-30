@@ -20,19 +20,24 @@ OBJECT_ZONE_PREFIX = "object:"
 
 
 class Zone(str):
-    """A zone id (a ``str``) that also carries ``name`` and ``tags``."""
+    """A zone id (a ``str``) that also carries ``name``, ``tags`` and, for an
+    area, its ``description`` (what the room looks like)."""
 
     name: str
     tags: tuple[str, ...]
+    description: str
 
-    def __new__(cls, zone_id: str, name: str = "", tags: tuple[str, ...] = ()) -> Zone:
+    def __new__(
+        cls, zone_id: str, name: str = "", tags: tuple[str, ...] = (), description: str = ""
+    ) -> Zone:
         zone = super().__new__(cls, zone_id)
         zone.name = name or zone_id
         zone.tags = tuple(tags)
+        zone.description = description
         return zone
 
-    def __reduce__(self):  # copy/pickle keep name and tags
-        return (Zone, (str(self), self.name, self.tags))
+    def __reduce__(self):  # copy/pickle keep name, tags and description
+        return (Zone, (str(self), self.name, self.tags, self.description))
 
 
 def area_zone(area_id: str) -> str:
@@ -51,7 +56,9 @@ def zones_at(
     """Zones at *position* in *area*: the area itself, then tagged objects there."""
     zones: list[Zone] = []
     if area_id:
-        zones.append(Zone(area_zone(area_id), area_id, tuple(area.tags)))
+        zones.append(
+            Zone(area_zone(area_id), area_id, tuple(area.tags), area.get_area_description())
+        )
     if position is not None and area.is_valid_position(position):
         for obj in objects_at(area, position):
             if obj.tags:

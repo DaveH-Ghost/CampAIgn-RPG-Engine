@@ -252,3 +252,20 @@ def test_character_visits_from_real_play_and_save_load():
 
     restored = create_module_from_state("affinity_3", module.export_state())
     assert restored.visits("table") == visits
+
+
+def test_an_area_zone_carries_what_the_room_looks_like():
+    """Memory can keep what a place looked like: the room text is only in the
+    prompt while you're there (Dec 29 2026)."""
+    import copy
+    import pickle
+
+    from campaign_rpg_engine.area import Area
+    from campaign_rpg_engine.zones import Zone, zones_at
+
+    area = Area(area_description="A small room with four crates.")
+    zone = zones_at(area, (0, 0), "crate_room")[0]
+    assert zone == "area:crate_room" and zone.description == "A small room with four crates."
+    for kept in (copy.deepcopy(zone), pickle.loads(pickle.dumps(zone))):
+        assert kept.description == zone.description
+    assert Zone("object:t1", "Table 1").description == ""
