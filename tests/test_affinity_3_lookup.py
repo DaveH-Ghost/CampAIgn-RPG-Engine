@@ -147,10 +147,10 @@ def test_an_asked_line_puts_visits_and_found_memories_on_the_desk():
     # One time line: Table 1 (with what happened there), the espresso talk
     # (found by meaning), then Table 2. No turn numbers.
     assert stack.strip().splitlines() == [
-        "1. You were at Table 1.",
+        "1. You were at Table 1. [visit 1 of 2]",
         "   - You served Anne a latte at Table 1.",
         "2. You talked with Anne about espresso.",
-        "3. You were at Table 2.",
+        "3. You were at Table 2. [visit 2 of 2]",
     ]
     assert len(desk) <= len(before) + 1000
 
@@ -213,4 +213,22 @@ def test_a_visit_names_who_was_there():
         people_for=lambda v: people_in_visit(entries, v),
         budget=300,
     )
-    assert lines[1] == "1. You were at Table 1, with Cleo and Dan."
+    assert lines[1] == "1. You were at Table 1, with Cleo and Dan. [visit 1 of 1]"
+
+
+def test_each_visit_says_which_visit_it_is_even_in_part_of_a_long_list():
+    """The list numbers memories too, so "the second table" needs the visit's
+    own count; in part of a long day the count is still the real one."""
+    from campaign_rpg_engine.memory_modules.affinity_3.line_reader import LineReading
+    from campaign_rpg_engine.memory_modules.affinity_3.lookup import build_lookup_lines
+
+    visits = [Visit(f"object:t{i}", f"Table {i}", 10 * i, 10 * i + 5, 1) for i in range(1, 13)]
+    lines, _ = build_lookup_lines(
+        [(LineReading(order=-1, tag="table"), ())],
+        memories=[],
+        visits_for=lambda tag: visits,
+        budget=1000,
+    )
+    counts = [line.split("[")[1] for line in lines if "You were at" in line]
+    first_shown = len(visits) - MAX_VISITS_SHOWN + 1
+    assert counts == [f"visit {n} of 12]" for n in range(first_shown, 13)]

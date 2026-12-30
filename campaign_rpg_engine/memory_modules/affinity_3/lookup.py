@@ -106,11 +106,19 @@ def _names(names: Sequence[str]) -> str:
     return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + f" and {shown[-1]}"
 
 
-def _visit_text(visit: Visit, people: Sequence[str] = ()) -> str:
-    """``You were at Table 1 (2nd visit), with Cleo and Dan.``"""
+def _visit_text(
+    visit: Visit, people: Sequence[str] = (), place: tuple[int, int] | None = None
+) -> str:
+    """``You were at Table 1 (2nd visit), with Cleo and Dan. [visit 3 of 5]``
+
+    *place* is (this visit's place, all visits to the tag): the list numbers
+    every item, so a memory between two visits takes a number too; the count
+    says which visit each one is ("the second table" was read as item 2, live
+    café, Dec 29: 22/30 without it, 28/30 with it on the same desks)."""
     again = f" ({ordinal(visit.number)} visit)" if visit.number > 1 else ""
     with_whom = f", with {_names(people)}" if people else ""
-    return f"You were at {visit.name}{again}{with_whom}."
+    count = f" [visit {place[0]} of {place[1]}]" if place else ""
+    return f"You were at {visit.name}{again}{with_whom}.{count}"
 
 
 def build_lookup_lines(
@@ -146,7 +154,7 @@ def build_lookup_lines(
         if start:
             note = f"({start} earlier visits to a {reading.tag} not shown.)"
             items.append((part[0].first_turn, -1, None, [note], []))
-        for visit in part:
+        for place, visit in enumerate(part, start + 1):
             # Each memory once, under the visit where it started (a memory that
             # sums up several turns would otherwise show under every visit).
             started = [
@@ -160,7 +168,7 @@ def build_lookup_lines(
                 (
                     visit.first_turn,
                     0,
-                    _visit_text(visit, people_for(visit)),
+                    _visit_text(visit, people_for(visit), (place, len(visits))),
                     [f"   - {m.text}" for m in notes],
                     [m.id for m in notes],
                 )
