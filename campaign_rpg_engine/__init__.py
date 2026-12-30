@@ -187,6 +187,7 @@ from campaign_rpg_engine.turn_verbs import (
     register_turn_verb,
     run_turn_verb,
 )
+from campaign_rpg_engine.world_clock import ROUND_ENDED_EVENT, WorldClock, format_clock
 
 __all__ = [
     "AFFINITY2_DEFAULT_CHAR_BUDGET",
@@ -323,6 +324,9 @@ __all__ = [
     "register_event_listener",
     "register_prompt_slot",
     "register_situation_provider",
+    "ROUND_ENDED_EVENT",
+    "WorldClock",
+    "format_clock",
     "register_turn_verb",
     "render_registered_prompt_slot",
     "render_lorebook",

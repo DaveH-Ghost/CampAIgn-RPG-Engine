@@ -171,6 +171,7 @@ def build_session_snapshot(
         "vision_units": session.vision_units,
         "vision_units_per_tile": session.vision_units_per_tile,
         "coordinate_mode": session.coordinate_mode,
+        "world_clock": session.world_clock.to_public_dict(),
         "areas": {
             area_id: serialize_area_block(area, include_private=include_private)
             for area_id, area in session.areas.items()

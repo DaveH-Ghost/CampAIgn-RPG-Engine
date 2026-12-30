@@ -307,6 +307,7 @@ def build_save_snapshot(session: object) -> dict[str, Any]:
             for agent in area.agents
         ],
         "extensions": dict(session.extensions),
+        "world_clock": session.world_clock.to_dict(),
     }
 
 
@@ -396,5 +397,10 @@ def load_session_from_snapshot(data: dict[str, Any]):
     extensions = data.get("extensions")
     if isinstance(extensions, dict):
         session.extensions = dict(extensions)
+
+    from campaign_rpg_engine.world_clock import WorldClock
+
+    # Saves from before the clock load with it off.
+    session.world_clock = WorldClock.from_dict(data.get("world_clock"))
 
     return session

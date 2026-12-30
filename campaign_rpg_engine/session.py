@@ -163,6 +163,10 @@ class Session:
 
         self.lorebook_scan_config = LorebookScanConfig()
         self.extensions: dict[str, Any] = {}
+        from campaign_rpg_engine.world_clock import WorldClock
+
+        # Game time (off by default); rounds are counted even while it's off.
+        self.world_clock = WorldClock()
 
     def get_extension(self, plugin_id: str) -> Any:
         """Return plugin-owned session extension data (default ``None``)."""
@@ -865,6 +869,8 @@ class Session:
         area_id = self.agent_area.get(agent.id, "?")
         lines = [
             f"Session turns (log label): {self.session_turn}",
+            f"World clock: {'on' if self.world_clock.enabled else 'off'}, "
+            f"{self.world_clock.text()}, round {self.world_clock.round}",
             f"Active area (edit scope): {self.active_area_id}",
             f"Agent area: {area_id}",
             f"Active agent: {agent.name} ({agent.id}) at {agent.position}",
@@ -941,6 +947,7 @@ class Session:
                 error_code=gate.error_code,
             )
 
+        self._note_round_turn(agent.id)
         turn_number = next_turn_number_for_agent(agent)
         pending_session = self.session_turn + 1
         record = run_compound_turn(
@@ -959,6 +966,67 @@ class Session:
             record=record,
             agent=agent,
         )
+
+    # ------------------------------------------------------------------
+    # World clock
+    # ------------------------------------------------------------------
+
+    def _note_round_turn(self, agent_id: str) -> None:
+        from campaign_rpg_engine.world_clock import ROUND_ENDED_EVENT
+
+        ended = self.world_clock.note_turn(agent_id)
+        if ended is not None:
+            self._emit_event(
+                ROUND_ENDED_EVENT,
+                round=ended,
+                clock_seconds=self.world_clock.seconds,
+            )
+
+    def set_world_clock(
+        self,
+        *,
+        enabled: bool | None = None,
+        day: int | None = None,
+        hour: int | None = None,
+        minute: int | None = None,
+        seconds_per_round: int | None = None,
+    ) -> SessionResult:
+        """GM tool: turn the clock on/off, set the time, or set the time per round.
+
+        ``day``/``hour``/``minute`` go together: any one given sets the time, the
+        missing parts keep their current value. All changes apply only if every
+        value is valid.
+        """
+        from campaign_rpg_engine.world_clock import SECONDS_PER_DAY, WorldClock
+
+        clock = WorldClock.from_dict(self.world_clock.to_dict())
+        try:
+            if seconds_per_round is not None:
+                clock.set_seconds_per_round(seconds_per_round)
+            if day is not None or hour is not None or minute is not None:
+                now = clock.seconds
+                clock.set_time(
+                    day if day is not None else now // SECONDS_PER_DAY + 1,
+                    hour if hour is not None else (now % SECONDS_PER_DAY) // 3600,
+                    minute if minute is not None else (now % 3600) // 60,
+                )
+        except ValueError as exc:
+            return SessionResult(ok=False, message=str(exc), error_code="world-clock")
+        if enabled is not None:
+            clock.enabled = bool(enabled)
+        self.world_clock = clock
+        self._emit_event("world_clock_changed", clock=clock)
+        state = "on" if clock.enabled else "off"
+        return SessionResult(ok=True, message=f"World clock {state}: {clock.text()}.")
+
+    def skip_world_clock(self, seconds: int) -> SessionResult:
+        """GM tool: move the clock forward ("the next morning"). Rounds are not counted."""
+        try:
+            self.world_clock.skip(int(seconds))
+        except (TypeError, ValueError) as exc:
+            return SessionResult(ok=False, message=str(exc), error_code="world-clock")
+        self._emit_event("world_clock_changed", clock=self.world_clock)
+        return SessionResult(ok=True, message=f"It is now {self.world_clock.text()}.")
 
     # ------------------------------------------------------------------
     # Internal — agent index
@@ -1204,6 +1272,7 @@ class Session:
         deleted_agent = delete_result.deleted_agent
         if delete_result.ok and deleted_agent is not None:
             self._unregister_agent(deleted_agent)
+            self.world_clock.forget_agent(deleted_agent.id)
             if self.active_agent_id == deleted_agent.id:
                 fallback = self._pick_fallback_active_agent(
                     prefer_area_id=located_area_id,

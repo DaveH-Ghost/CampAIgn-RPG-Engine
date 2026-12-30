@@ -5,8 +5,9 @@ Built from the live scene each time the prompt is built and **never stored in
 memory**: a line disappears as soon as it stops being true ("You are shut in by
 the Iron bars and the Cage door" goes away once the door is open).
 
-The engine adds one line itself (shut in: the agent can't walk out of a small
-enclosed spot). Plugins add their own with :func:`register_situation_provider`
+The engine adds its own lines first: the time, when the world clock is on
+("It is Day 2, 9:40 AM (morning)."), and shut in (the agent can't walk out of a
+small enclosed spot). Plugins add their own with :func:`register_situation_provider`
 (for example "You are downed.").
 """
 
@@ -163,7 +164,12 @@ def build_current_situation(
     session: Session | None = None,
 ) -> list[str]:
     """All current-situation lines for *agent*, engine first, then providers by name."""
-    lines = _as_lines(shut_in_line(agent, area))
+    lines: list[str] = []
+    if session is not None:
+        from campaign_rpg_engine.world_clock import world_clock_situation_line
+
+        lines.extend(_as_lines(world_clock_situation_line(session, agent, area)))
+    lines.extend(_as_lines(shut_in_line(agent, area)))
     if session is not None:
         for name in sorted(_PROVIDERS):
             try:

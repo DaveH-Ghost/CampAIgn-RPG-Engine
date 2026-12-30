@@ -104,6 +104,27 @@ result = session.run_compound_turn(compound_turn, agent_id=player.id)
 
 ---
 
+## World clock and rounds
+
+Game time lives in `session.world_clock` (a `WorldClock`): always a 24-hour day, counted from Day 1, 00:00.
+It is **off by default**, so existing games keep their prompts unchanged.
+
+- **Rounds (the repeat rule):** the engine has no turn order, so a round ends when an agent that already acted
+  this round acts again. Five agents taking turns: turn six starts round two (like an initiative order
+  wrapping). The GM running only two agents: a round is two turns. Inactive agents never act, so they never
+  hold a round open. Rounds are counted even while the clock is off; time only moves while it's on.
+- When a round ends, the clock moves forward by `seconds_per_round` (default 5 minutes) and the session emits
+  `round_ended` with `round` (the round that ended) and `clock_seconds`.
+- **What agents see:** with the clock on, the first current-situation line is the time of that agent's turn,
+  e.g. `It is Day 2, 9:40 AM (morning).` (an agent that already acted this round sees the next round's time).
+- **GM tools:** `session.set_world_clock(enabled=, day=, hour=, minute=, seconds_per_round=)` (any subset;
+  nothing changes if a value is bad, `error_code="world-clock"`) and `session.skip_world_clock(seconds)`
+  (forward only, "the next morning").
+- Saved with the game (`world_clock` in the save; older saves load with it off), so undo winds it back. The GM
+  snapshot has `world_clock` with a `text` field.
+
+---
+
 ## Movement notes
 
 - **`move_speed`** on agents enables Chebyshev pathing toward the target tile or entity

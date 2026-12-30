@@ -117,6 +117,7 @@ Returns **`AreaTemplateMutationResult`** from `spawn_area_from_template`.
 | `register_prompt_slot(name, renderer, ...)` | Named prompt layout slot |
 | `register_situation_provider(name, fn)` | Add lines to the prompt's "Current situation:" block; `fn(session, agent, area)` returns a line, lines or nothing. Rebuilt every turn, never stored in memory |
 | `register_event_listener(event, fn, *, plugin_id=...)` | Session event hook |
+| `WorldClock`, `format_clock(seconds)`, `ROUND_ENDED_EVENT` | World clock (2.1 dev): `session.world_clock`, `set_world_clock(...)`, `skip_world_clock(seconds)`; `round_ended` event. See [turns.md](turns.md#world-clock-and-rounds) |
 | `unregister_event_listeners(plugin_id)` | Remove listeners for a plugin |
 | `emit_session_event(session, event, **payload)` | App-emitted events (e.g. `session_loaded`) |
 
