@@ -161,10 +161,21 @@ class WriterBatch:
         return tuple(zones)
 
 
+def area_of(zones: Iterable[str]) -> str | None:
+    """The area zone (``area:<id>``) among *zones*, or None when it isn't known."""
+    return next((z for z in zones if z.startswith("area:")), None)
+
+
 def split_entries(
     entries: Sequence[NotebookEntry], max_tokens: int, cost: Callable[[str], int]
 ) -> list[list[NotebookEntry]]:
-    """Cut a big pile into chunks of at most *max_tokens* writer input each.
+    """Cut a pile into writer calls: one per stretch in one area (an episode),
+    each at most *max_tokens* of writer input.
+
+    **Episodes:** a new call starts whenever the owner is in a different area,
+    so the writer never sees two places at once and can't blend them into one
+    memory (live tests: "Wren held the plate" filed under the crate room).
+    Entries with no area saved (old saves) stay with the current episode.
 
     Cuts only between session turns when it can, so one turn isn't split
     across two calls; a single turn bigger than the limit becomes its own chunk.
@@ -172,14 +183,19 @@ def split_entries(
     chunks: list[list[NotebookEntry]] = []
     current: list[NotebookEntry] = []
     group: list[NotebookEntry] = []
+    current_area: str | None = None
 
     def flush_group() -> None:
-        nonlocal current
+        nonlocal current, current_area
         if not group:
             return
-        if current and cost(format_entries(current + group)) > max_tokens:
+        area = next((a for e in group if (a := area_of(e.zones))), None)
+        new_place = area is not None and current_area is not None and area != current_area
+        if current and (new_place or cost(format_entries(current + group)) > max_tokens):
             chunks.append(current)
             current = []
+        if area is not None:
+            current_area = area
         current = current + group
         group.clear()
 
@@ -623,6 +639,9 @@ def _checked_covers(graph: Graph, raw: Any, kind: str, text: str, report: Any) -
         if out:
             report.dropped.append(f"covers on {text!r}: a summary needs at least two memories")
         return []
+    if len({a for m in out if (a := area_of(m.zones))}) > 1:
+        report.dropped.append(f"covers on {text!r}: those memories are from different places")
+        return []
     words = _content_words(text)
     old_words = set().union(*(_content_words(m.text) for m in out))
     if words and not (words & old_words):
@@ -643,7 +662,9 @@ def _pile_block(graph: Graph) -> str:
     ]
     for dot_id, memories in piles:
         dot = dots.get(dot_id)
-        parts.append(f"About {dot.name if dot else dot_id} (id {dot_id}):")
+        area = area_of(memories[0].zones)
+        where = f", at {area.split(':', 1)[1].replace('_', ' ')}" if area else ""
+        parts.append(f"About {dot.name if dot else dot_id} (id {dot_id}){where}:")
         parts.extend(
             f"- (id {m.id}) [turn {m.turns[-1]}] {m.text}" for m in memories[:MAX_PILE_SHOWN]
         )
@@ -653,14 +674,15 @@ def _pile_block(graph: Graph) -> str:
 def coverable_piles(graph: Graph) -> list[tuple[str, list[GraphMemory]]]:
     """Dots with at least ``PILE_AT`` active small memories that a summary may cover,
     biggest pile first (oldest memories first in each)."""
-    by_dot: dict[str, list[GraphMemory]] = {}
+    # One pile per dot *and place*: a summary never sums up two places together.
+    by_dot: dict[tuple[str, str | None], list[GraphMemory]] = {}
     for memory in graph.active_memories():
         if memory.kind not in COVER_KINDS or memory.importance >= BIG_REASON_IMPORTANCE:
             continue
         for dot_id in memory.about:
-            by_dot.setdefault(dot_id, []).append(memory)
-    piles = [(d, ms) for d, ms in by_dot.items() if len(ms) >= PILE_AT]
-    piles.sort(key=lambda item: (-len(item[1]), item[0]))
+            by_dot.setdefault((dot_id, area_of(memory.zones)), []).append(memory)
+    piles = [(d, ms) for (d, _area), ms in by_dot.items() if len(ms) >= PILE_AT]
+    piles.sort(key=lambda item: (-len(item[1]), item[0], area_of(item[1][0].zones) or ""))
     for _dot_id, memories in piles:
         memories.sort(key=lambda m: (m.created_turn, m.id))
     return piles
@@ -882,6 +904,11 @@ def apply_writer_reply(graph: Graph, data: dict[str, Any], batch: WriterBatch) -
             # and it must share words or links with what it covers.
             about.extend(d for m in covered for d in m.about if d not in about)
             new_turns = turns
+            old_area = next((a for m in covered if (a := area_of(m.zones))), None)
+            new_area = area_of(batch.zones_for_turns(new_turns)) if new_turns else None
+            if old_area and new_area and old_area != new_area:
+                report.dropped.append(f"memory {text!r}: sums up another place than these notes")
+                return
             turns = sorted({t for m in covered for t in m.turns} | set(turns))
             if new_turns and not _matches_turns(text, about, new_turns, batch, graph.dots()):
                 report.dropped.append(f"memory {text!r}: nothing in turns {new_turns} matches")
