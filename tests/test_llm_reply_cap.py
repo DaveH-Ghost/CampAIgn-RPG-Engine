@@ -96,33 +96,6 @@ def test_a_reply_cut_off_by_the_cap_fails_clearly(monkeypatch):
     assert get_structured_turn("prompt", AgentCompoundTurn).parsed.action == "none"
 
 
-def test_line_reader_uses_its_own_small_cap(monkeypatch):
-    import importlib.util
-    import sys
-
-    from campaign_rpg_engine.memory_modules.affinity_3 import line_reader as patched
-
-    # The test setup swaps call_line_reader for a fake; load a fresh copy for the real one.
-    spec = importlib.util.spec_from_file_location("line_reader_copy", patched.__file__)
-    line_reader = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, "line_reader_copy", line_reader)
-    spec.loader.exec_module(line_reader)
-
-    seen = {}
-
-    def fake(prompt, **kwargs):
-        seen.update(kwargs)
-        raise LLMParseError("ERR:REPLY_TOO_LONG: cut off", raw_response="")
-
-    monkeypatch.setattr(client_mod, "get_text_completion", fake)
-    with pytest.raises(LLMParseError):
-        line_reader.call_line_reader("prompt")
-    assert seen["max_tokens"] == line_reader.READER_MAX_TOKENS == 4000
-    # Through the shared reader, a cut-off read just means no label.
-    reading = line_reader._read("Who was first?", ("table",), line_reader.call_line_reader, 1)
-    assert reading is None
-
-
 def _fake_sequence(monkeypatch, replies: list[tuple[str, str]]) -> list[dict]:
     """A fake client that answers with each (content, finish_reason) in turn."""
     calls: list[dict] = []

@@ -13,16 +13,6 @@ from campaign_rpg_engine.memory_modules.affinity_2 import (
     AFFINITY2_DISPLAY_NAME,
     Affinity2Module,
 )
-from campaign_rpg_engine.memory_modules.affinity_3 import (
-    AFFINITY3_DISPLAY_NAME,
-    DEFAULT_DESK_BUDGET,
-    DEFAULT_WRITER_INTERVAL,
-    DEFAULT_WRITER_TRIGGER_TOKENS,
-    Affinity3Module,
-    validate_desk_budget,
-    validate_writer_interval,
-    validate_writer_trigger_tokens,
-)
 from campaign_rpg_engine.memory_modules.base import MemoryModule
 from campaign_rpg_engine.memory_modules.recent_turns import (
     DEFAULT_WINDOW,
@@ -71,18 +61,11 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
         summary_tail=int(cfg.get("summary_tail", AFFINITY2_DEFAULT_SUMMARY_TAIL)),
         char_budget=int(cfg.get("char_budget", AFFINITY2_DEFAULT_CHAR_BUDGET)),
     ),
-    "affinity_3": lambda **cfg: Affinity3Module(
-        desk_budget=int(cfg.get("desk_budget", DEFAULT_DESK_BUDGET)),
-        writer_interval=int(cfg.get("writer_interval", DEFAULT_WRITER_INTERVAL)),
-        writer_trigger_tokens=int(cfg.get("writer_trigger_tokens", DEFAULT_WRITER_TRIGGER_TOKENS)),
-    ),
 }
 
 # Modules that accept the memory-budget / memory-summary-* create-agent flags.
 BUDGET_FLAG_MODULES = frozenset({"salient_turns", "affinity_2"})
 SUMMARY_FLAG_MODULES = frozenset({"rolling_summary", "affinity", "affinity_2"})
-# Modules that take a desk budget in tokens (config key ``desk_budget``).
-DESK_BUDGET_MODULES = frozenset({"affinity_3"})
 
 
 # Settings (not state) per module, as create_module config keys. Used so an
@@ -94,7 +77,6 @@ MODULE_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "rolling_summary": _SUMMARY_KEYS,
     "affinity": _SUMMARY_KEYS,
     "affinity_2": (*_SUMMARY_KEYS, "char_budget"),
-    "affinity_3": ("desk_budget", "writer_interval", "writer_trigger_tokens"),
 }
 
 
@@ -145,23 +127,6 @@ def _validate_builtin_module_config(module_id: str, config: dict[str, Any]) -> N
         )
     if module_id in BUDGET_FLAG_MODULES and "char_budget" in config:
         validate_char_budget(int(config["char_budget"]))
-
-    if module_id not in DESK_BUDGET_MODULES and "desk_budget" in config:
-        raise ValueError(
-            f"desk_budget is only valid with memory affinity_3 (got memory {module_id!r})."
-        )
-    if module_id in DESK_BUDGET_MODULES and "desk_budget" in config:
-        validate_desk_budget(int(config["desk_budget"]))
-    for key in ("writer_interval", "writer_trigger_tokens"):
-        if key in config and module_id not in DESK_BUDGET_MODULES:
-            raise ValueError(
-                f"{key} is only valid with memory affinity_3 (got memory {module_id!r})."
-            )
-    if module_id in DESK_BUDGET_MODULES:
-        if "writer_interval" in config:
-            validate_writer_interval(int(config["writer_interval"]))
-        if "writer_trigger_tokens" in config:
-            validate_writer_trigger_tokens(int(config["writer_trigger_tokens"]))
 
     if module_id not in SUMMARY_FLAG_MODULES and (
         "summary_interval" in config or "max_summary_chars" in config or "summary_tail" in config
@@ -221,11 +186,6 @@ def format_memory_module_label(module: MemoryModule) -> str:
     """Short label for agent listings (module id + module-specific config)."""
     if isinstance(module, SalientTurnsModule):
         return f"memory={module.module_id} budget={module.char_budget}"
-    if isinstance(module, Affinity3Module):
-        return (
-            f"memory={module.module_id} desk={module.desk_budget} "
-            f"writer_every={module.writer_interval}"
-        )
     if isinstance(module, Affinity2Module):
         return (
             f"memory={module.module_id} interval={module.summary_interval} "
@@ -283,13 +243,6 @@ def format_memory_modules_list() -> str:
                 "memory-budget N, memory-summary-interval N, memory-summary-max N, "
                 "memory-summary-tail N"
             )
-        elif module_id == "affinity_3":
-            desc = (
-                f"{AFFINITY3_DISPLAY_NAME}: append-only notebook of everything seen and done, "
-                "filed memories and relationships, and a token-budgeted desk "
-                f"({DEFAULT_DESK_BUDGET} tokens default). For important characters in long games"
-            )
-            flags = "(none yet; desk_budget via create_module)"
         else:
             desc = "(unknown)"
             flags = "(none)"

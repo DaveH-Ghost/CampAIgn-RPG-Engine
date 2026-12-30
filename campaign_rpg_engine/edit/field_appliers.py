@@ -347,20 +347,6 @@ def _build_agent_memory(fields: dict[str, str]) -> tuple[Memory | None, str | No
     summary_interval_raw = fields.get("memory-summary-interval")
     summary_max_raw = fields.get("memory-summary-max")
     summary_tail_raw = fields.get("memory-summary-tail")
-    # Affinity 3: flag -> module config key.
-    desk_flags = {
-        "memory-desk-budget": "desk_budget",
-        "memory-writer-interval": "writer_interval",
-        "memory-writer-trigger": "writer_trigger_tokens",
-    }
-    desk_raw = {flag: fields.get(flag) for flag in desk_flags if fields.get(flag) is not None}
-    if desk_raw and memory_module_id not in (None, "affinity_3"):
-        if memory_module_id is None or is_builtin_module_id(memory_module_id):
-            return None, (
-                "memory-desk-budget, memory-writer-interval, and memory-writer-trigger "
-                "are only valid with memory affinity_3."
-            )
-
     if memory_window_raw is not None and memory_module_id not in (None, "recent_turns"):
         if memory_module_id is None or is_builtin_module_id(memory_module_id):
             return None, "memory-window is only valid with memory recent_turns."
@@ -386,11 +372,6 @@ def _build_agent_memory(fields: dict[str, str]) -> tuple[Memory | None, str | No
             )
 
     module_config: dict[str, int] = {}
-    for flag, raw in desk_raw.items():
-        try:
-            module_config[desk_flags[flag]] = int(raw)
-        except ValueError:
-            return None, f"{flag} must be an integer."
     if memory_window_raw is not None:
         try:
             module_config["window"] = int(memory_window_raw)
@@ -428,15 +409,12 @@ def _build_agent_memory(fields: dict[str, str]) -> tuple[Memory | None, str | No
         and summary_interval_raw is None
         and summary_max_raw is None
         and summary_tail_raw is None
-        and not desk_raw
     ):
         return Memory(), None
 
     resolved_id = memory_module_id
     if resolved_id is None:
-        if desk_raw:
-            resolved_id = "affinity_3"
-        elif memory_budget_raw is not None:
+        if memory_budget_raw is not None:
             resolved_id = "salient_turns"
         elif (
             summary_interval_raw is not None

@@ -567,7 +567,7 @@ def create_agent_from_args(area: Area, arg: str) -> tuple[Agent | None, str]:
     """
     Parse and create an agent.
 
-    Usage: name "..." [pdesc "..."] [desc "..."] [appearance "..."] [personality "..."] [memory MODULE_ID] [memory-window N] [memory-budget N] [memory-summary-interval N] [memory-summary-max N] [memory-summary-tail N] [memory-desk-budget N] [memory-writer-interval N] [memory-writer-trigger N] at x,y
+    Usage: name "..." [pdesc "..."] [desc "..."] [appearance "..."] [personality "..."] [memory MODULE_ID] [memory-window N] [memory-budget N] [memory-summary-interval N] [memory-summary-max N] [memory-summary-tail N] at x,y
     """
     tokens, err = tokenize_args(arg)
     if err:
@@ -577,8 +577,7 @@ def create_agent_from_args(area: Area, arg: str) -> tuple[Agent | None, str]:
             'Usage: create-agent name "..." [pdesc "..."] [desc "..."] [appearance "..."] '
             '[personality "..."] [move-speed N] [memory MODULE_ID] [memory-window N] '
             "[memory-budget N] [memory-summary-interval N] [memory-summary-max N] "
-            "[memory-summary-tail N] [memory-desk-budget N] [memory-writer-interval N] "
-            "[memory-writer-trigger N] at x,y"
+            "[memory-summary-tail N] at x,y"
         )
 
     fields, err = parse_field_tokens(
@@ -596,9 +595,6 @@ def create_agent_from_args(area: Area, arg: str) -> tuple[Agent | None, str]:
             "memory-summary-interval",
             "memory-summary-max",
             "memory-summary-tail",
-            "memory-desk-budget",
-            "memory-writer-interval",
-            "memory-writer-trigger",
             "at",
             "blocks-movement",
             "movement-exception",

@@ -420,7 +420,7 @@ def get_llm_request_timeout() -> float | None:
 
 
 # Reply length cap. Set far above any real reply (turns ~1,000 output tokens,
-# the Affinity 3 writer ~1,500), so only a runaway reaches it: on Dec 29 a turn
+# a memory writer ~1,500), so only a runaway reaches it: on Dec 29 a turn
 # reply ran to ~230,000 characters of junk and stalled the game for minutes.
 # Hidden reasoning counts toward it on OpenRouter, hence the extra room.
 LLM_MAX_REPLY_TOKENS_ENV = "LLM_MAX_REPLY_TOKENS"

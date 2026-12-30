@@ -15,7 +15,6 @@ Each agent has a **`Memory`** instance backed by a pluggable module:
 | `rolling_summary` | Periodic LLM consolidation into summary + detail tail |
 | `affinity` | Relationships (-10…+10) + rolling summary; parallel Call A (chronicle) / Call B (affinity deltas) each interval |
 | `affinity_2` | **Affinity 2.0** (2.0 dev): like `affinity`, but relationship lines only for agents with a non-zero score or a summary; affinity updates only for agents who spoke near, acted toward, were targeted by, or were mentioned by the owner (Call B is skipped when nobody did); relationship summaries are merged instead of replaced; verbatim detail capped by `memory-budget` (default 3000 chars, newest first). Defaults: interval 10, summary max 2000, tail 2, relationship summary max 400. |
-| `affinity_3` | **Affinity 3** (next release): an append-only **notebook** of what the character lived through; a **memory writer** that every 10 own turns files short memories (did / saw / told / feels) into a **graph** of people, places and things, with person notes and feelings that carry reasons; and a **desk** (default 2,500 tokens) that picks key memories, memories about the people present, and recent turns for the prompt, rebuilt only when something changes so the prompt cache holds. Optional memory search (embeddings, `OPENROUTER_EMBED_MODEL`) helps the writer avoid repeats and brings back old memories that fit the moment. Create-agent flags: `memory-desk-budget`, `memory-writer-interval`, `memory-writer-trigger`. The GM can read and fix it: `memory_overview()`, `gm_add_memory`, `gm_edit_memory`, `gm_remove_memory`, `gm_set_person_note` (also how to give starting memories). |
 
 ### Create agent with module
 
@@ -29,7 +28,7 @@ session.create_agent(
 )
 ```
 
-Memory modules are **built-in only** (`recent_turns`, `salient_turns`, `rolling_summary`, `affinity`, `affinity_2`, `affinity_3`).  
+Memory modules are **built-in only** (`recent_turns`, `salient_turns`, `rolling_summary`, `affinity`, `affinity_2`).  
 Saves that reference an unknown `module_id` fail to load.
 
 ---
