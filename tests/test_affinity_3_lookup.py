@@ -232,3 +232,32 @@ def test_each_visit_says_which_visit_it_is_even_in_part_of_a_long_list():
     counts = [line.split("[")[1] for line in lines if "You were at" in line]
     first_shown = len(visits) - MAX_VISITS_SHOWN + 1
     assert counts == [f"visit {n} of 12]" for n in range(first_shown, 13)]
+
+
+def test_notes_under_a_visit_are_the_most_important_shown_in_time_order():
+    from campaign_rpg_engine.memory_modules.affinity_3.line_reader import LineReading
+    from campaign_rpg_engine.memory_modules.affinity_3.lookup import (
+        MEMORIES_PER_VISIT,
+        build_lookup_lines,
+    )
+
+    graph = Graph()
+    graph.add_dot("character", "Oskar", dot_id="agent_oskar")
+    hall = ("area:plate_hall",)
+    texts = ["West door first.", "A small aside.", "East door second.", "Through the exit."]
+    importance = [6, 1, 8, 5]  # top two: the east door (later) outranks the west (earlier)
+    for turn, (text, imp) in enumerate(zip(texts, importance), 11):
+        graph.add_memory(
+            text, "saw", about=["agent_oskar"], turns=[turn], importance=imp, zones=hall
+        )
+    visit = Visit("area:plate_hall", "plate_hall", 10, 20, 1)
+    lines, _ = build_lookup_lines(
+        [(LineReading(order=1, tag="room"), ())],
+        memories=graph.active_memories(),
+        visits_for=lambda tag: [visit],
+        budget=1000,
+    )
+    notes = [line.strip()[2:] for line in lines if line.startswith("   - ")]
+    by_importance = sorted(zip(importance, texts), reverse=True)[:MEMORIES_PER_VISIT]
+    assert notes == [t for t in texts if t in {t for _i, t in by_importance}]
+    assert notes == ["West door first.", "East door second."]

@@ -99,6 +99,14 @@ def _by_importance(memories: Iterable[GraphMemory]) -> list[GraphMemory]:
     return sorted(memories, key=lambda m: (-m.importance, m.created_turn, m.id))
 
 
+def _time_order(memory: GraphMemory) -> tuple[int, int, str]:
+    return (
+        min(memory.turns) if memory.turns else memory.created_turn,
+        memory.created_turn,
+        memory.id,
+    )
+
+
 def _names(names: Sequence[str]) -> str:
     shown = list(names[:MAX_PEOPLE_NAMED])
     if len(names) > MAX_PEOPLE_NAMED:
@@ -162,7 +170,10 @@ def build_lookup_lines(
                 for m in memories_in_visit(memories, visit)
                 if m.id not in in_visits and visit.first_turn <= min(m.turns) <= visit.last_turn
             ]
-            notes = _by_importance(started)[:MEMORIES_PER_VISIT]
+            # The most important ones, shown in the order they happened: the
+            # model reads them top to bottom as a story (importance order told
+            # the east door before the west one, live puzzle, Dec 29).
+            notes = sorted(_by_importance(started)[:MEMORIES_PER_VISIT], key=_time_order)
             in_visits.update(m.id for m in notes)
             items.append(
                 (
