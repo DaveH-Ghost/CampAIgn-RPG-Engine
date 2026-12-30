@@ -179,7 +179,7 @@ def test_local_force_json_schema_sends_turn_schema(turn_calls, local_env, value)
     assert fmt["type"] == "json_schema"
     schema = fmt["json_schema"]["schema"]
     assert fmt["json_schema"]["name"] == "AgentCompoundTurn"
-    assert schema["properties"]["action"]["enum"] == ["interact", "emote", "verb", "none"]
+    assert schema["properties"]["action"]["enum"] == ["interact", "emote", "verb", "listen", "none"]
     assert set(schema["required"]) == {"reasoning", "action"}
     assert {"move", "look", "say", "target", "verb"} <= set(schema["properties"])
 

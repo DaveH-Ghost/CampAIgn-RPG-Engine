@@ -308,6 +308,7 @@ def build_save_snapshot(session: object) -> dict[str, Any]:
         ],
         "extensions": dict(session.extensions),
         "world_clock": session.world_clock.to_dict(),
+        "speech": session.speech.to_dict(),
     }
 
 
@@ -402,5 +403,9 @@ def load_session_from_snapshot(data: dict[str, Any]):
 
     # Saves from before the clock load with it off.
     session.world_clock = WorldClock.from_dict(data.get("world_clock"))
+    from campaign_rpg_engine.speech import SpeechState
+
+    # Saves from before say/shout/listen load with nobody talking or listening.
+    session.speech = SpeechState.from_dict(data.get("speech"))
 
     return session

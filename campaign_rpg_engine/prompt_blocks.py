@@ -531,6 +531,7 @@ def render_slot_block(
 
         return render_current_situation(agent, area, session)  # type: ignore[arg-type]
     if block.name == "passive_vision":
+        speech = getattr(session, "speech", None)
         return render_passive_vision_slot(
             ctx,
             block.options,
@@ -539,6 +540,11 @@ def render_slot_block(
             vision_units=vision_units,
             units_per_tile=units_per_tile,
             coordinate_mode=coordinate_mode,
+            listen_hints=(
+                speech.listen_hints_for(agent, area)
+                if speech is not None and agent is not None and area is not None
+                else None
+            ),
         )
     if block.name == "move_instructions":
         return render_move_instructions_slot(

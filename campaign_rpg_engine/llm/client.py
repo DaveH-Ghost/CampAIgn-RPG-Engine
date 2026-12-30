@@ -1110,7 +1110,9 @@ def _retry_once(call: Callable[[], LLMResponse], what: str) -> LLMResponse:
     except (LLMParseError, LLMEmptyReplyError) as first:
         logger.warning("%s: bad AI reply, trying once more (%s)", what, str(first)[:200])
     try:
-        return call()
+        response = call()
+        response.retried = True
+        return response
     except LLMParseError as second:
         raise LLMParseError(
             f"{second} (failed twice)", raw_response=second.raw_response
@@ -1126,19 +1128,24 @@ def get_structured_turn(
     temperature: float = 0.7,
     response_schema: dict | None = None,
     max_tokens: int | None = None,
+    retry_bad_reply: bool = True,
 ) -> LLMResponse:
     """Send prompt to LLM and parse JSON into the given Pydantic schema.
 
     A bad reply (invalid JSON, ``ERR:REPLY_TOO_LONG``, empty) is asked for once
     more; if the second one is bad too, its error is raised with
-    "(failed twice)". See :func:`_structured_turn_once`.
+    "(failed twice)". See :func:`_structured_turn_once`. With
+    *retry_bad_reply* False the first bad reply's error is raised as is.
     """
-    return _retry_once(
-        lambda: _structured_turn_once(
+
+    def call() -> LLMResponse:
+        return _structured_turn_once(
             prompt, schema, model, temperature, response_schema, max_tokens
-        ),
-        "turn",
-    )
+        )
+
+    if not retry_bad_reply:
+        return call()
+    return _retry_once(call, "turn")
 
 
 def _structured_turn_once(

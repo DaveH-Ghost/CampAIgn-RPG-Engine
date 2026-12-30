@@ -166,7 +166,7 @@ def test_prompt_uses_memory_section():
     run_compound_turn(
         agent,
         area,
-        AgentCompoundTurn(reasoning="x", action="none", say="Hello."),
+        AgentCompoundTurn(reasoning="x", action="none", shout="Hello."),
         turn_number=1,
     )
     prompt = build_compound_prompt(agent, area)
@@ -187,20 +187,20 @@ def test_multi_agent_witness_ingested_into_observer_memory():
     run_compound_turn(
         explorer,
         area,
-        AgentCompoundTurn(reasoning="intro", action="none", say="Hello."),
+        AgentCompoundTurn(reasoning="intro", action="none", shout="Hello."),
         turn_number=1,
         session_turn=1,
     )
     run_compound_turn(
         goblin,
         area,
-        AgentCompoundTurn(reasoning="reply", action="none", say="Hi back."),
+        AgentCompoundTurn(reasoning="reply", action="none", shout="Hi back."),
         turn_number=1,
         session_turn=2,
     )
 
     memory_text = explorer.memory.render_prompt_block(explorer, area)
-    assert 'Goblin says: "Hi back."' in memory_text
+    assert 'Goblin shouts: "Hi back."' in memory_text
     assert "After turn 1, you observed:" in memory_text
 
 
@@ -210,12 +210,12 @@ def test_actor_does_not_witness_own_action():
     run_compound_turn(
         agent,
         area,
-        AgentCompoundTurn(reasoning="solo", action="none", say="Alone."),
+        AgentCompoundTurn(reasoning="solo", action="none", shout="Alone."),
         turn_number=1,
     )
     memory_text = agent.memory.render_prompt_block(agent, area)
     assert "After turn" not in memory_text
-    assert 'Explorer says: "Alone."' not in memory_text.split("Turn 1:")[0]
+    assert 'Explorer shouts: "Alone."' not in memory_text.split("Turn 1:")[0]
 
 
 def test_turn_count_uses_total_not_window_size():

@@ -143,6 +143,7 @@ def render_passive_vision_slot(
     vision_units: str = "",
     units_per_tile: int | None = None,
     coordinate_mode: str = "full",
+    listen_hints: dict[str, str] | None = None,
 ) -> str:
     """Render passive vision with optional you-are-at / coordinate toggles."""
     from campaign_rpg_engine.coordinate_mode import apply_passive_vision_mode
@@ -161,6 +162,7 @@ def render_passive_vision_slot(
             include_relative_bearing=opts["include_relative_bearing"],
             vision_units=vision_units,
             units_per_tile=units_per_tile,
+            listen_hints=listen_hints,
         )
     return ctx.passive_vision
 
@@ -210,8 +212,15 @@ def _turn_verbs_rules_line() -> str:
     )
 
 
+def _tone_list() -> str:
+    from campaign_rpg_engine.speech import TONE_WORDS
+
+    return ", ".join(TONE_WORDS)
+
+
 def _compound_turn_rules() -> str:
     verb_line = _turn_verbs_rules_line()
+    tones = _tone_list()
     return f"""Compound turn order: move → look → speak → action.
 
 Rules:
@@ -220,18 +229,21 @@ Rules:
 - look: entity id with [?] in passive vision for hidden detail, or null.
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
-- say: spoken dialogue or null.
+- say: words to the agent ids in "to" (required); only they and listeners hear. shout: everyone in the area hears. Not both.
+- tone: up to 2 of {tones}. Hearers see it.
+- listen: action "listen" + target marked "- listen"; you hear them and what is said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
 - emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Optional target. Tagged [emote].
 - [emote]: roleplay gesture/expression — it does not move entities or change objects, but witnesses remember it and it can matter socially.
 {verb_line}
-- action "none": skip interact/emote/special after optional move/look/speak.
+- action "none": skip interact/emote/special/listen after optional move/look/speak.
 
 Reply with a single valid JSON object only."""
 
 
 def compound_turn_rules_relative() -> str:
     verb_line = _turn_verbs_rules_line()
+    tones = _tone_list()
     return f"""Compound turn order: move → look → speak → action.
 
 Rules:
@@ -240,12 +252,14 @@ Rules:
 - look: entity id with [?] in passive vision for hidden detail, or null.
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
-- say: spoken dialogue or null.
+- say: words to the agent ids in "to" (required); only they and listeners hear. shout: everyone in the area hears. Not both.
+- tone: up to 2 of {tones}. Hearers see it.
+- listen: action "listen" + target marked "- listen"; you hear them and what is said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
 - emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Optional target. Tagged [emote].
 - [emote]: roleplay gesture/expression — it does not move entities or change objects, but witnesses remember it and it can matter socially.
 {verb_line}
-- action "none": skip interact/emote/special after optional move/look/speak.
+- action "none": skip interact/emote/special/listen after optional move/look/speak.
 
 Reply with a single valid JSON object only."""
 
@@ -269,8 +283,12 @@ def apply_turn_verb_availability(text: str, turn_verbs: list[str] | None = None)
     if turn_verbs or not text:
         return text
     text = _VERB_RULE_LINE_RE.sub("", text)
+    text = text.replace(' | "verb" | "listen" | "none"', ' | "listen" | "none"')
     text = text.replace(' | "verb" | "none"', ' | "none"')
     text = text.replace(" | special/inventory id | null", " | null")
+    text = text.replace(
+        "skip interact/emote/special/listen after", "skip interact/emote/listen after"
+    )
     text = text.replace("skip interact/emote/special after", "skip interact/emote after")
     return text
 
@@ -311,8 +329,11 @@ def compound_output_format() -> str:
         '  "reasoning": "private thoughts (~400 chars max)",\n'
         '  "move": "x,y" | "obj_* | agent_*" | null,\n'
         '  "look": "obj_* | agent_*" | null,\n'
-        '  "say": "spoken dialogue (~500 chars max) or null",\n'
-        '  "action": "interact" | "emote" | "verb" | "none",\n'
+        '  "to": ["agent_*", ...] | null,\n'
+        '  "say": "~500 chars max" | null,\n'
+        '  "shout": "~500 chars max" | null,\n'
+        '  "tone": [...] | null,\n'
+        '  "action": "interact" | "emote" | "verb" | "listen" | "none",\n'
         '  "target": "obj_* | agent_* | short aimed-at text | null",\n'
         '  "verb": "object action | emote phrase | special/inventory id | null"\n'
         "}"
@@ -326,8 +347,11 @@ def compound_output_format_relative() -> str:
         '  "reasoning": "private thoughts (~400 chars max)",\n'
         '  "move": "obj_* | agent_*" | null,\n'
         '  "look": "obj_* | agent_*" | null,\n'
-        '  "say": "spoken dialogue (~500 chars max) or null",\n'
-        '  "action": "interact" | "emote" | "verb" | "none",\n'
+        '  "to": ["agent_*", ...] | null,\n'
+        '  "say": "~500 chars max" | null,\n'
+        '  "shout": "~500 chars max" | null,\n'
+        '  "tone": [...] | null,\n'
+        '  "action": "interact" | "emote" | "verb" | "listen" | "none",\n'
         '  "target": "obj_* | agent_* | short aimed-at text | null",\n'
         '  "verb": "object action | emote phrase | special/inventory id | null"\n'
         "}"

@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
-# Default demo session budget. Tightened in V0.4.4; raised for [far]/emote/verb-line growth.
-DEFAULT_PROMPT_TOKEN_BUDGET = 750
+# Default demo session budget. Tightened in V0.4.4; raised for [far]/emote/verb-line growth,
+# and in 2.0 dev for say/shout/tone/listen (about 110 more in the cached rules).
+DEFAULT_PROMPT_TOKEN_BUDGET = 800
 
 # Hard input cap for LLM calls (1.5.2). Matches common Featherless 32k context.
 DEFAULT_MAX_INPUT_TOKENS = 32768

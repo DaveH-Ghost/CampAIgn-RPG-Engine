@@ -94,11 +94,11 @@ def test_compound_speak_records_text():
     record = run_compound_turn(
         agent,
         area,
-        compound(action="none", say=spoken),
+        compound(action="none", shout=spoken),
         turn_number=1,
     )
 
-    assert f'You said: "{spoken}"' in record.result
+    assert f'You shouted: "{spoken}"' in record.result
     assert agent.position == (1, 1)
 
 

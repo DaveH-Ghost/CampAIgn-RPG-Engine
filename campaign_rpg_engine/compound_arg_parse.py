@@ -22,13 +22,18 @@ def parse_compound_step_arg(arg: str) -> ParsedCompoundStep:
     Parse a compound-turn argument string.
 
     Examples:
-        2,3 look obj_ball_01 speak Hello.
+        2,3 look obj_ball_01 speak to=agent_pip_01 Hello.
+        speak to=Pip,Ottilie Both of you, listen.
+        shout Fire!
         - look obj_ball_01
         2,3 interact obj_cookie_01 eat
         emote obj_sign_01 pointed
         emote nodded
         2,3
-        stay speak Hi there.
+        stay speak to=Pip Hi there.
+
+    ``speak`` needs ``to=`` (comma-separated ids or names); ``shout`` is heard
+    by everyone in the area.
     """
     tokens = shlex.split(arg) if arg.strip() else []
     if not tokens:
@@ -39,6 +44,8 @@ def parse_compound_step_arg(arg: str) -> ParsedCompoundStep:
     move_target: str | None = None
     look_target: str | None = None
     speak_content: str | None = None
+    speak_to: list[str] | None = None
+    shout_content: str | None = None
     interact_target: str | None = None
     interact_action: str | None = None
     emote_target: str | None = None
@@ -49,7 +56,7 @@ def parse_compound_step_arg(arg: str) -> ParsedCompoundStep:
     if first in ("-", "stay", "null", "none"):
         move_target = None
         idx = 1
-    elif first in ("look", "speak", "interact", "emote"):
+    elif first in ("look", "speak", "shout", "interact", "emote"):
         move_target = None
     else:
         move_target = tokens[0]
@@ -65,9 +72,18 @@ def parse_compound_step_arg(arg: str) -> ParsedCompoundStep:
             idx += 1
         elif cmd == "speak":
             idx += 1
+            if idx < len(tokens) and tokens[idx].lower().startswith("to="):
+                speak_to = [n for n in tokens[idx][3:].split(",") if n.strip()]
+                idx += 1
             if idx >= len(tokens):
                 raise ValueError("speak requires content")
             speak_content = " ".join(tokens[idx:])
+            idx = len(tokens)
+        elif cmd == "shout":
+            idx += 1
+            if idx >= len(tokens):
+                raise ValueError("shout requires content")
+            shout_content = " ".join(tokens[idx:])
             idx = len(tokens)
         elif cmd == "interact":
             idx += 1
@@ -86,6 +102,7 @@ def parse_compound_step_arg(arg: str) -> ParsedCompoundStep:
                 "move",
                 "look",
                 "speak",
+                "shout",
                 "interact",
                 "emote",
             ):
@@ -117,6 +134,8 @@ def parse_compound_step_arg(arg: str) -> ParsedCompoundStep:
         move=move_target,
         look=look_target,
         say=speak_content,
+        to=speak_to,
+        shout=shout_content,
         action=turn_action,
         target=target,
         verb=action_name,

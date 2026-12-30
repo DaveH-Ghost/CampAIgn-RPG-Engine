@@ -11,7 +11,10 @@ Running agent turns with **`AgentCompoundTurn`** — the structured output shape
   "reasoning": "Private thoughts for this turn (~400 chars max).",
   "move": "2,1",
   "look": "obj_sign_01",
+  "to": ["agent_pip_01"],
   "say": "Hello there.",
+  "shout": null,
+  "tone": ["friendly"],
   "action": "interact",
   "target": "obj_chest_01",
   "verb": "open"
@@ -23,14 +26,19 @@ Running agent turns with **`AgentCompoundTurn`** — the structured output shape
 | `reasoning` | string | LLM-only; not shown to other agents |
 | `move` | `"x,y"`, entity id, or `null` | Stay put when null |
 | `look` | entity id or `null` | After move; updates look knowledge |
-| `say` | string or `null` | Witnessed dialogue (~500 chars max) |
-| `action` | `"interact"` \| `"emote"` \| `"verb"` \| `"none"` | Turn-ending action |
-| `target` | string or `null` | Object id for interact; optional aimed-at text for emote |
+| `action` | `"interact"` \| `"emote"` \| `"verb"` \| `"listen"` \| `"none"` | Turn-ending action |
+| `target` | string or `null` | Object id for interact; optional aimed-at text for emote; who to listen to |
 | `verb` | string or `null` | Object action name, emote past-tense phrase, or special/inventory id |
+| `to` | list of agent ids (or names) or `null` | Who the `say` is spoken to; required with `say` |
+| `say` | string or `null` | Words for the people in `to` (~500 chars max) |
+| `shout` | string or `null` | Words everyone in the area hears (~500 chars max); not together with `say` |
+| `tone` | list or `null` | Up to 2 of the 16 tone words (`speech.TONE_WORDS`); unknown words are dropped |
 
 Full schema reference: [docs/schemas/README.md](../schemas/README.md).
 
 Legacy compact keys (`move`, `look`, `say`, etc.) are normalized on import. **`speak` as action is removed** — use `say` for dialogue.
+
+See [Say, shout and listen](#say-shout-and-listen) for who hears what.
 
 ---
 
@@ -103,6 +111,31 @@ result = session.run_compound_turn(compound_turn, agent_id=player.id)
 - `session.get_agent(name_or_id)` — resolve by display name or `agent_*` id
 
 ---
+
+## Say, shout and listen
+
+(2.1 dev; `campaign_rpg_engine.speech`.)
+
+- **say** is spoken to the people in `to` (agent ids or names in the same area). Only they hear the words,
+  plus anyone listening to the speaker or to one of them, anywhere in the area. Others who can see the
+  speaker get "Juno is talking to Pip." (witness kind `talking`, no words). A say with nobody here in `to`
+  is not heard ("Nobody heard you: ...").
+- **shout** is heard by everyone active in the area. One speech per turn: if both come in, the say is kept.
+- **tone** travels with the line and every hearer sees it: `Juno says to you (teasing, sarcastic): "..."`.
+  A line with no tone shows no tags.
+- **listen** is an action aimed at someone who is talking (said something with say on their latest turn).
+  The listener hears that person's last line at once and everything they say or hear with say until the
+  listener's own next turn. Someone being spoken to may listen too (to hear what others say to the
+  speaker); the line said to them isn't repeated. Others see "Amy listens to Juno." like any action (step / witness kind
+  `listen`: bookkeeping like a move, which a memory module may leave out; the heard line is on the step's
+  `speech`). It only appears (in passive
+  vision as `  - listen (talking to Pip)` and in the locked schema) when someone in the area is talking.
+- **The one retry:** `session.request_compound_turn(agent_id)` returns `(prompt, response)`. When the reply
+  has a say with nobody here in `to`, or say together with shout, and no other retry happened on that turn,
+  it asks once more with a short note at the bottom of the prompt (the cached system message is unchanged).
+  Apps that call `build_prompt` + `get_compound_turn` themselves get no speech retry.
+- State: `session.speech` (`SpeechState`: who is talking, who listens to whom), saved with the game (older
+  saves load with nobody talking) and cleared for a deleted agent.
 
 ## World clock and rounds
 

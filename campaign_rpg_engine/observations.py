@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area
@@ -13,7 +14,10 @@ from campaign_rpg_engine.perception import get_visible_look_target_ids
 from campaign_rpg_engine.turn_record import TurnStep
 from campaign_rpg_engine.zones import area_tags, zones_at
 
-_PRIMARY_WITNESS_KINDS = frozenset({"move", "speak", "emote", "interact", "verb"})
+if TYPE_CHECKING:
+    from campaign_rpg_engine.speech import SpeechState
+
+_PRIMARY_WITNESS_KINDS = frozenset({"move", "speak", "emote", "interact", "verb", "listen"})
 
 
 def observable_witness_steps(steps: list[TurnStep]) -> list[TurnStep]:
@@ -67,6 +71,30 @@ def _witness_text_for_step(
     return step.passive_result or ""
 
 
+def _speech_for_observer(
+    step: TurnStep,
+    observer: Agent,
+    *,
+    sees_actor: bool,
+    listeners: set[str],
+) -> tuple[str, str]:
+    """``(text, kind)`` an observer gets for a heard speak step; empty text: nothing.
+
+    Shouts and the people spoken to (and their listeners) hear the words
+    anywhere in the area; others who can see the speaker get "is talking to".
+    """
+    line = step.speech
+    if line is None:
+        return "", ""
+    if line.shout or observer.id in line.to_ids or observer.id in listeners:
+        return line.heard_text(observer.id), "speak"
+    if sees_actor:
+        from campaign_rpg_engine.speech import TALKING_WITNESS_KIND
+
+        return line.talking_text(observer.id), TALKING_WITNESS_KIND
+    return "", ""
+
+
 def broadcast_actor_turn(
     area: Area,
     actor: Agent,
@@ -75,6 +103,7 @@ def broadcast_actor_turn(
     steps: list[TurnStep],
     departed_from: tuple[int, int] | None = None,
     area_id: str | None = None,
+    speech_state: SpeechState | None = None,
 ) -> None:
     """
     Record the actor's observable actions in each observing agent's memory module.
@@ -88,6 +117,11 @@ def broadcast_actor_turn(
     Inactive observers are skipped (they record nothing). A step marked as a
     fact (``TurnStep.fact``) is passed on as ``WitnessedEvent.fact``, with the
     step's ``about`` ids (or the actor when none are given).
+
+    Speech (``TurnStep.speech``): a shout is heard by everyone active in the
+    area; a say by the people spoken to and anyone listening to the speaker or
+    to them (*speech_state*), wherever they stand in the area; everyone else
+    who can see the speaker gets "<A> is talking to <B>." (kind ``talking``).
     """
     witness_steps = observable_witness_steps(steps)
     if not witness_steps:
@@ -100,12 +134,22 @@ def broadcast_actor_turn(
             continue
         if observer.id == actor.id:
             continue
-        if departed_from is None and not can_observe_agent(observer, actor, area):
-            continue
+        sees_actor = departed_from is not None or can_observe_agent(observer, actor, area)
         for step in witness_steps:
             if observer.id in step.passive_witness_exclude_agent_ids:
                 continue
-            text = _witness_text_for_step(actor, area, step, observer)
+            kind = step.kind
+            if step.kind == "speak" and step.speech is not None:
+                listeners = (
+                    speech_state.listeners_for(step.speech) if speech_state is not None else set()
+                )
+                text, kind = _speech_for_observer(
+                    step, observer, sees_actor=sees_actor, listeners=listeners
+                )
+            elif not sees_actor:
+                continue
+            else:
+                text = _witness_text_for_step(actor, area, step, observer)
             if not text:
                 continue
             fact = step.fact and step.kind != "emote"
@@ -118,7 +162,7 @@ def broadcast_actor_turn(
                 actor_position=departed_from or actor.position,
                 fact=fact,
                 about=about,
-                kind=step.kind,
+                kind=kind,
             )
             observer.memory.record_observation(
                 event,

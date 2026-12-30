@@ -4,15 +4,23 @@ simulation.py
 Compound turn execution for V0.2.5.
 
 Pipeline per agent turn:
-  optional move → optional look → optional speak → optional turn action (interact / emote)
+  optional move → optional look → optional say/shout → optional turn action
+  (interact / emote / verb / listen)
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from campaign_rpg_engine.action_outcome import ActionOutcome
-from campaign_rpg_engine.actions import do_emote, do_interact_phases, do_move, do_speak
+from campaign_rpg_engine.actions import (
+    do_emote,
+    do_interact_phases,
+    do_listen,
+    do_move,
+    do_speak,
+)
 from campaign_rpg_engine.actions.interact import explicit_move_reaches_interact
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area
@@ -62,6 +70,7 @@ def _make_step(
         passive_witness_exclude_agent_ids=outcome.passive_witness_exclude_agent_ids,
         fact=outcome.fact,
         about=tuple(outcome.about),
+        speech=outcome.speech,
     )
 
 
@@ -162,14 +171,38 @@ def execute_action_phase(
             )
         )
 
-    if turn.say and str(turn.say).strip():
-        outcome = do_speak(agent, area, turn.say)
+    speech_state = session.speech if session is not None else None
+    if speech_state is not None:
+        # A new turn ends the agent's listening and their "is talking" state.
+        speech_state.start_turn(agent.id)
+
+    say = str(turn.say or "").strip()
+    shout = str(turn.shout or "").strip()
+    if say or shout:
+        # One speech per turn: a say wins over a shout sent with it.
+        outcome = do_speak(
+            agent,
+            area,
+            say or shout,
+            to=turn.to,
+            shout=not say,
+            tone=turn.tone,
+        )
+        if say and shout:
+            outcome = replace(
+                outcome,
+                result=outcome.result
+                + " (Only one of say or shout per turn: the shout was dropped.)",
+            )
+        if speech_state is not None and outcome.speech is not None and not outcome.speech.shout:
+            speech_state.talking[agent.id] = outcome.speech
         steps.append(
             _make_step(
                 "speak",
                 turn.reasoning,
                 outcome,
-                content=turn.say,
+                target=",".join(outcome.speech.to_ids) if outcome.speech else None,
+                content=say or shout,
             )
         )
 
@@ -217,6 +250,16 @@ def execute_action_phase(
                 content=turn.verb,
             )
         )
+    elif turn.action == "listen":
+        outcome = do_listen(agent, area, turn.target or "", speech_state)
+        steps.append(
+            _make_step(
+                "listen",
+                turn.reasoning,
+                outcome,
+                target=turn.target,
+            )
+        )
     elif turn.action == "verb":
         phases = run_turn_verb_phases(
             session,
@@ -253,8 +296,9 @@ def execute_action_phase(
 
 
 def _pick_passive_from_steps(steps: list[TurnStep]) -> str:
-    """Priority: interact > verb > emote > speak > look > move."""
+    """Priority: interact > verb > emote > listen > speak > look > move."""
     interact_passive = ""
+    listen_passive = ""
     verb_passive = ""
     emote_passive = ""
     speak_passive = ""
@@ -270,6 +314,8 @@ def _pick_passive_from_steps(steps: list[TurnStep]) -> str:
             verb_passive = step.passive_result
         elif step.kind == "emote":
             emote_passive = step.passive_result
+        elif step.kind == "listen":
+            listen_passive = step.passive_result
         elif step.kind == "speak":
             speak_passive = step.passive_result
         elif step.kind == "look":
@@ -281,6 +327,7 @@ def _pick_passive_from_steps(steps: list[TurnStep]) -> str:
         interact_passive
         or verb_passive
         or emote_passive
+        or listen_passive
         or speak_passive
         or look_passive
         or move_passive
@@ -358,6 +405,7 @@ def commit_turn_record(
             steps=record.steps,
             departed_from=departure[1] if departure else agent.position,
             area_id=departure[0] if departure else area_id_of(session.areas, area),
+            speech_state=session.speech,
         )
         broadcast_arrival(commit_area, agent, session_turn=witness_session, area_id=commit_area_id)
     else:
@@ -367,6 +415,7 @@ def commit_turn_record(
             session_turn=witness_session,
             steps=record.steps,
             area_id=commit_area_id,
+            speech_state=session.speech if session is not None else None,
         )
 
     agent.last_action = record.steps[-1].kind if record.steps else None

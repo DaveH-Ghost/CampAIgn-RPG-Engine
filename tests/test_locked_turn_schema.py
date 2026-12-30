@@ -28,6 +28,7 @@ ALLOWED_KEYWORDS = {
     "required",
     "properties",
     "additionalProperties",
+    "items",  # arrays: to / tone (plain JSON Schema, supported by strict mode and grammars)
 }
 
 

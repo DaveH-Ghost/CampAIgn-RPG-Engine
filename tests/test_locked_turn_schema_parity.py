@@ -53,6 +53,10 @@ def matches(schema: dict, value) -> bool:
         return False
     if kind == "string" and not isinstance(value, str):
         return False
+    if kind == "array":
+        if not isinstance(value, list):
+            return False
+        return all(matches(schema.get("items", {}), item) for item in value)
     if kind == "object":
         if not isinstance(value, dict):
             return False
@@ -73,7 +77,10 @@ def turn_dict(**fields) -> dict:
         "action": "none",
         "target": None,
         "verb": None,
+        "to": None,
         "say": None,
+        "shout": None,
+        "tone": None,
     }
     base.update(fields)
     return base

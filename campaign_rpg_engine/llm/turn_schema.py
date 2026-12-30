@@ -19,7 +19,13 @@ only allows valid ``target -> verb`` pairs for ``interact``:
   - ``verb`` action: ``enum`` of the turn-verb registry the validator looks up;
 * escape hatches stay available every turn: ``emote`` (free verb, free-text or
   null target, which the engine accepts), ``verb`` (when any verbs are
-  registered), and ``none``; ``move`` and ``say`` are free strings or null.
+  registered), and ``none``; ``move``, ``say`` and ``shout`` are free strings or null;
+* speech: ``to`` is a list of the other agents in the area (or null),
+  ``tone`` a list of tone words; the
+  ``listen`` action exists only when someone in the area is talking, and its
+  target is one of them (``SpeechState.listenable_ids``, what ``listen`` accepts).
+  "say needs to" and "say or shout" are not expressed here: the engine asks
+  once more instead (``Session.request_compound_turn``).
 
 The schema keeps to widely supported JSON Schema features: ``type``, ``enum``,
 ``const``, ``anyOf``, ``required``, ``additionalProperties: false``. The root
@@ -41,8 +47,20 @@ if TYPE_CHECKING:
 
 LOCKED_TURN_SCHEMA_NAME = "AgentCompoundTurnLocked"
 
-# Same key order as AgentCompoundTurn (reasoning first so the model plans first).
-TURN_KEYS: tuple[str, ...] = ("reasoning", "move", "look", "action", "target", "verb", "say")
+# Reasoning first so the model plans first; speech before action (with action
+# first, models wrote "action": "say" for talking turns).
+TURN_KEYS: tuple[str, ...] = (
+    "reasoning",
+    "move",
+    "look",
+    "to",
+    "say",
+    "shout",
+    "tone",
+    "action",
+    "target",
+    "verb",
+)
 
 _NULL: dict[str, Any] = {"type": "null"}
 _STRING: dict[str, Any] = {"type": "string"}
@@ -83,10 +101,13 @@ def _variant(
         "reasoning": common["reasoning"],
         "move": common["move"],
         "look": common["look"],
+        "to": common["to"],
+        "say": common["say"],
+        "shout": common["shout"],
+        "tone": common["tone"],
         "action": {"type": "string", "const": action},
         "target": target,
         "verb": verb,
-        "say": common["say"],
     }
     return {
         "type": "object",
@@ -115,20 +136,28 @@ def build_locked_turn_schema(
     area: Area,
     *,
     turn_verbs: list[str] | None = None,
+    listenable_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Return the per-turn JSON Schema (root ``anyOf`` of action variants)."""
     from campaign_rpg_engine.perception import get_visible_look_target_ids
 
     if turn_verbs is None:
         turn_verbs = available_turn_verbs()
+    from campaign_rpg_engine.speech import TONE_WORDS
 
     visible_ids = list(dict.fromkeys(get_visible_look_target_ids(agent, area)))
+    other_ids = [other.id for other in area.agents if other.id != agent.id]
     common: dict[str, dict[str, Any]] = {
         "reasoning": dict(_STRING),
         # move stays free text ("x,y" or an entity id); the engine validates it.
         "move": _nullable(dict(_STRING)),
         "look": _ids_or_null(visible_ids),
         "say": _nullable(dict(_STRING)),
+        "shout": _nullable(dict(_STRING)),
+        "to": _nullable({"type": "array", "items": {"type": "string", "enum": other_ids}})
+        if other_ids
+        else dict(_NULL),
+        "tone": _nullable({"type": "array", "items": {"type": "string", "enum": list(TONE_WORDS)}}),
     }
 
     variants: list[dict[str, Any]] = []
@@ -160,6 +189,15 @@ def build_locked_turn_schema(
                 verb={"type": "string", "enum": registered},
             )
         )
+    if listenable_ids:
+        variants.append(
+            _variant(
+                common,
+                action="listen",
+                target={"type": "string", "enum": list(listenable_ids)},
+                verb=dict(_NULL),
+            )
+        )
     variants.append(_variant(common, action="none", target=dict(_NULL), verb=dict(_NULL)))
     return {"anyOf": variants}
 
@@ -176,6 +214,8 @@ def summarize_locked_turn_schema(schema: dict[str, Any]) -> list[str]:
             tgt = target["const"]
         elif target.get("type") == "null":
             tgt = "null"
+        elif "enum" in target:
+            tgt = "[" + ", ".join(target["enum"]) + "]"
         elif "enum" in target.get("anyOf", [{}])[0]:
             tgt = "visible id or null"
         elif "anyOf" in target:

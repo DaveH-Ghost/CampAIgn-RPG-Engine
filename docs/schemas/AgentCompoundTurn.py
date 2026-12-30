@@ -11,10 +11,10 @@ This file is a readable design reference for documentation and review.
 Validators here are simplified; runtime adds move-target parsing, truncation,
 and legacy key normalization.
 
-One compound turn per agent: optional move → optional look → optional say →
-turn-ending action (interact | emote | none).
+One compound turn per agent: optional move → optional look → optional say or shout →
+turn-ending action (interact | emote | verb | listen | none).
 
-Last synced: 2026-06-21 (V0.7.0 docs pass)
+Last synced: 2026-12-30 (say / shout / listen)
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-TurnActionType = Literal["interact", "emote", "none"]
+TurnActionType = Literal["interact", "emote", "verb", "listen", "none"]
 
 # Runtime uses sentence-boundary truncation (V0.4.1a), not hard limits in all cases.
 REASONING_MAX_CHARS = 400
@@ -83,9 +83,21 @@ class AgentCompoundTurn(BaseModel):
         default=None,
         description='Object action name (interact) or past-tense emote verb (emote).',
     )
+    to: Optional[list[str]] = Field(
+        default=None,
+        description="Who the say is spoken to (agent ids or names in the area). Required with say.",
+    )
     say: Optional[str] = Field(
         default=None,
-        description="Optional speak dialogue (~500 chars max). Witnessed by nearby agents.",
+        description="Words for the people in to (~500 chars max); only they and listeners hear them.",
+    )
+    shout: Optional[str] = Field(
+        default=None,
+        description="Words everyone in the area hears (~500 chars max). Not together with say.",
+    )
+    tone: Optional[list[str]] = Field(
+        default=None,
+        description="Up to 2 tone words (speech.TONE_WORDS); unknown words are dropped.",
     )
 
     @model_validator(mode="before")

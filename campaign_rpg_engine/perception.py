@@ -101,11 +101,15 @@ def build_passive_vision(
     include_relative_bearing: bool = False,
     vision_units: str = "",
     units_per_tile: int | None = None,
+    listen_hints: dict[str, str] | None = None,
 ) -> str:
     """
     Build the passive vision block for the given agent.
 
     Includes per-object interaction hints (indented), and agents.
+    *listen_hints* maps the id of someone talking (with say) to who they are
+    talking to; it adds ``  - listen (talking to Ottilie)`` under them (see
+    :meth:`campaign_rpg_engine.speech.SpeechState.listen_hints_for`).
     Interactions list all enabled interact actions on visible objects. Actions
     not reachable this turn (even after spending full ``move_speed``) are tagged
     ``[far]``.
@@ -167,6 +171,8 @@ def build_passive_vision(
                 units_per_tile=units_per_tile,
             )
         )
+        if listen_hints and other.id in listen_hints:
+            lines.append(f"  - listen ({listen_hints[other.id]})")
 
     if not get_available_look_targets(agent, area):
         lines.append(PASSIVE_VISION_NO_LOOK_TARGETS)

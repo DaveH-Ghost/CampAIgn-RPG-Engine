@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-StepKind = Literal["move", "look", "speak", "interact", "emote", "verb"]
+if TYPE_CHECKING:
+    from campaign_rpg_engine.speech import SpeechLine
+
+StepKind = Literal["move", "look", "speak", "interact", "emote", "verb", "listen"]
 
 
 @dataclass
@@ -21,6 +24,10 @@ class TurnStep:
     """Passive line is an engine fact (see ``ActionOutcome.fact``)."""
     about: tuple[str, ...] = ()
     """Agent ids the passive line is about."""
+    speech: SpeechLine | None = None
+    """For a speak step that was heard: who it was said to and its tone (used to
+    decide who hears the words when the turn is committed). For a listen step:
+    the line heard on starting to listen. Not saved with memory."""
 
 
 @dataclass

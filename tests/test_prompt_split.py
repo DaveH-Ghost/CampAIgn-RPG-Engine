@@ -237,7 +237,7 @@ def test_verb_hidden_when_no_turn_verbs(no_turn_verbs):
     assert '- verb: action "verb"' not in system
     assert '"verb" |' not in system
     assert "special/inventory id" not in system
-    assert '"action": "interact" | "emote" | "none"' in system
+    assert '"action": "interact" | "emote" | "listen" | "none"' in system
     schema = session.build_turn_response_schema()
     actions = {v["properties"]["action"]["const"] for v in schema["anyOf"]}
     assert "verb" not in actions
@@ -248,7 +248,7 @@ def test_verb_shown_when_turn_verbs_exist(no_turn_verbs):
     session = _full_session()
     system = session.build_prompt_messages().system
     assert '- verb: action "verb" + verb (special/inventory id; one of: wave)' in system
-    assert '"action": "interact" | "emote" | "verb" | "none"' in system
+    assert '"action": "interact" | "emote" | "verb" | "listen" | "none"' in system
     schema = session.build_turn_response_schema()
     actions = {v["properties"]["action"]["const"] for v in schema["anyOf"]}
     assert "verb" in actions

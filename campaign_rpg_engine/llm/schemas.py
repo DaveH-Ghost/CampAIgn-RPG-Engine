@@ -22,7 +22,7 @@ from campaign_rpg_engine.llm.text_truncation import (
 )
 from campaign_rpg_engine.move_target import validate_move_target_syntax
 
-TurnActionType = Literal["interact", "emote", "verb", "none"]
+TurnActionType = Literal["interact", "emote", "verb", "listen", "none"]
 
 MAX_SPEAK_CHARACTERS = SPEAK_MAX_CHARS
 MAX_REASONING_CHARACTERS = REASONING_MAX_CHARS
@@ -79,7 +79,7 @@ def normalize_compound_turn_payload(data: Any) -> Any:
 
 
 class AgentCompoundTurn(BaseModel):
-    """Structured output for one compound agent turn (move → look → speak → action)."""
+    """Structured output for one compound agent turn (move → look → say/shout → action)."""
 
     reasoning: str = Field(
         description="Private thoughts for the full turn (~400 chars max).",
@@ -92,8 +92,24 @@ class AgentCompoundTurn(BaseModel):
         default=None,
         description="Entity id to examine after moving, or null to skip look.",
     )
+    to: list[str] | None = Field(
+        default=None,
+        description="Who the say is spoken to: agent ids (or names) in the same area.",
+    )
+    say: str | None = Field(
+        default=None,
+        description="Optional dialogue spoken to the people in ``to`` (~500 chars max).",
+    )
+    shout: str | None = Field(
+        default=None,
+        description="Optional dialogue everyone in the area hears (~500 chars max).",
+    )
+    tone: list[str] | None = Field(
+        default=None,
+        description="Up to two tone words for the say/shout (unknown words are dropped).",
+    )
     action: TurnActionType = Field(
-        description='Turn-ending action: "interact", "emote", "verb", or "none".',
+        description='Turn-ending action: "interact", "emote", "verb", "listen", or "none".',
     )
     target: str | None = Field(
         default=None,
@@ -105,10 +121,6 @@ class AgentCompoundTurn(BaseModel):
     verb: str | None = Field(
         default=None,
         description="Object action name (interact), past-tense emote verb (emote), or registered verb id (verb).",
-    )
-    say: str | None = Field(
-        default=None,
-        description="Optional speak dialogue (~500 chars max).",
     )
 
     @model_validator(mode="before")
@@ -145,10 +157,29 @@ class AgentCompoundTurn(BaseModel):
         except CoordinateParseError as exc:
             raise ValueError(str(exc)) from exc
 
-    @field_validator("say")
+    @field_validator("say", "shout")
     @classmethod
     def validate_say(cls, v: str | None) -> str | None:
         return _truncate_say(v)
+
+    @field_validator("to", mode="before")
+    @classmethod
+    def validate_to(cls, v: Any) -> Any:
+        if v is None:
+            return None
+        if isinstance(v, str):
+            v = [v]
+        if not isinstance(v, list):
+            return None
+        names = [str(x).strip() for x in v if x is not None and str(x).strip()]
+        return names or None
+
+    @field_validator("tone", mode="before")
+    @classmethod
+    def validate_tone(cls, v: Any) -> list[str] | None:
+        from campaign_rpg_engine.speech import clean_tone
+
+        return list(clean_tone(v)) or None
 
     @model_validator(mode="after")
     def validate_action_fields(self) -> AgentCompoundTurn:
@@ -185,6 +216,9 @@ class AgentCompoundTurn(BaseModel):
                 err = reg.validate_turn(self)
                 if err:
                     raise ValueError(err)
+        elif self.action == "listen":
+            if not self.target or not str(self.target).strip():
+                raise ValueError("ERR:INVALID_TARGET: listen requires target (who to listen to)")
         elif self.action == "none":
             if self.target or self.verb:
                 raise ValueError("ERR:INVALID_TARGET: target and verb must be empty for none")

@@ -19,7 +19,7 @@ def _compound(**kwargs) -> AgentCompoundTurn:
 
 
 def _speak(content: str, **kwargs) -> AgentCompoundTurn:
-    return _compound(action="none", say=content, **kwargs)
+    return _compound(action="none", shout=content, **kwargs)
 
 
 def test_get_agents_returns_copy():
@@ -122,10 +122,10 @@ def test_speak_visible_in_observer_memory_not_passive_vision():
     )
 
     vision = build_passive_vision(explorer, area)
-    assert 'Goblin says: "Hello, Explorer!"' not in vision
+    assert 'Goblin shouts: "Hello, Explorer!"' not in vision
     assert "Goblin (agent_goblin_01), (0, 3) - [?] A goblin." in vision
     memory = explorer.memory.render_prompt_block(explorer, area)
-    assert 'Goblin says: "Hello, Explorer!"' in memory
+    assert 'Goblin shouts: "Hello, Explorer!"' in memory
 
 
 def test_failed_move_does_not_update_passive_result():
@@ -150,9 +150,9 @@ def test_failed_move_does_not_update_passive_result():
         next_turn_number_for_agent(goblin),
     )
 
-    assert goblin.passive_result == 'Goblin says: "Hi."'
+    assert goblin.passive_result == 'Goblin shouts: "Hi."'
     vision = build_passive_vision(explorer, area)
-    assert 'Goblin says: "Hi."' not in vision
+    assert 'Goblin shouts: "Hi."' not in vision
     assert "moves to" not in vision
 
 

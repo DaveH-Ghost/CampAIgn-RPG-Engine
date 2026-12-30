@@ -167,6 +167,10 @@ class Session:
 
         # Game time (off by default); rounds are counted even while it's off.
         self.world_clock = WorldClock()
+        from campaign_rpg_engine.speech import SpeechState
+
+        # Who is talking (with say) and who is listening to whom.
+        self.speech = SpeechState()
 
     def get_extension(self, plugin_id: str) -> Any:
         """Return plugin-owned session extension data (default ``None``)."""
@@ -611,22 +615,88 @@ class Session:
     # Prompts
     # ------------------------------------------------------------------
 
-    def build_prompt(self, name_or_id: str | None = None) -> str:
+    def build_prompt(self, name_or_id: str | None = None, *, retry_note: str | None = None) -> str:
         """Build the compound-turn LLM prompt for an agent (default: active).
 
         Returns system + user text as one string (logs, token estimates) and
         remembers the [system, user] split plus the locked schema for it, so
         ``get_compound_turn(prompt)`` sends two chat messages.
+
+        *retry_note* is added at the very bottom of the user message (the
+        cached system message is unchanged); see :meth:`request_compound_turn`.
         """
         from campaign_rpg_engine.llm.client import remember_prompt_messages
+        from campaign_rpg_engine.llm.prompt_messages import PromptMessages
 
         agent = self._resolve_agent_or_active(name_or_id)
         area = self.get_area_for_agent(agent)
         messages = self._build_prompt_messages(agent, area)
+        if retry_note:
+            messages = PromptMessages(
+                system=messages.system,
+                user=f"{messages.user}\n\n{retry_note}" if messages.user else retry_note,
+            )
         prompt = messages.combined()
         remember_prompt_messages(prompt, messages)
         self._remember_turn_schema(prompt, agent, area)
         return prompt
+
+    def speech_problem(self, turn, name_or_id: str | None = None) -> str | None:
+        """Retry note when *turn*'s speech can't work (say + shout, say with nobody in to)."""
+        from campaign_rpg_engine.speech import speech_problem
+
+        agent = self._resolve_agent_or_active(name_or_id)
+        return speech_problem(agent, self.get_area_for_agent(agent), turn)
+
+    def request_compound_turn(
+        self, name_or_id: str | None = None, *, ask=None, prompt: str | None = None
+    ):
+        """Ask the model for an agent's turn; returns ``(prompt, LLMResponse)``.
+
+        *prompt* is the first prompt if the caller already built it with
+        :meth:`build_prompt` (so it has it for error reports).
+
+        *ask* is ``ask(prompt, retry_bad_reply)`` returning an ``LLMResponse``
+        (default: :func:`campaign_rpg_engine.llm.client.get_compound_turn`); apps
+        pass their own to log calls or fake the model in tests.
+
+        When the reply's speech can't work (a say with nobody here in ``to``, or
+        say together with shout) and no other retry happened on this turn, the
+        turn is asked once more with a short note at the bottom of the prompt.
+        If that second reply can't be read, the first one is used (the engine
+        then reports the speech problem in the turn result). Token counts on
+        the returned response cover both calls.
+        """
+        from campaign_rpg_engine.llm.client import (
+            LLMEmptyReplyError,
+            LLMParseError,
+            get_compound_turn,
+        )
+
+        if ask is None:
+
+            def ask(prompt: str, retry_bad_reply: bool):
+                return get_compound_turn(prompt, retry_bad_reply=retry_bad_reply)
+
+        if prompt is None:
+            prompt = self.build_prompt(name_or_id)
+        first = ask(prompt, True)
+        if first.retried:
+            return prompt, first
+        note = self.speech_problem(first.parsed, name_or_id)
+        if not note:
+            return prompt, first
+        retry_prompt = self.build_prompt(name_or_id, retry_note=note)
+        try:
+            second = ask(retry_prompt, False)
+        except (LLMParseError, LLMEmptyReplyError):
+            return prompt, first
+        for name in ("prompt_tokens", "completion_tokens", "total_tokens", "cached_tokens"):
+            a, b = getattr(first, name), getattr(second, name)
+            if a is not None or b is not None:
+                setattr(second, name, (a or 0) + (b or 0))
+        second.retried = True
+        return retry_prompt, second
 
     def build_prompt_messages(self, name_or_id: str | None = None):
         """Return the [system, user] :class:`PromptMessages` for an agent's turn."""
@@ -700,7 +770,9 @@ class Session:
         from campaign_rpg_engine.llm.turn_schema import build_locked_turn_schema
 
         try:
-            return build_locked_turn_schema(agent, area)
+            return build_locked_turn_schema(
+                agent, area, listenable_ids=self.speech.listenable_ids(agent, area)
+            )
         except Exception:  # noqa: BLE001 - fall back to the static schema
             import logging
 
@@ -871,6 +943,8 @@ class Session:
             f"Session turns (log label): {self.session_turn}",
             f"World clock: {'on' if self.world_clock.enabled else 'off'}, "
             f"{self.world_clock.text()}, round {self.world_clock.round}",
+            f"Talking: {', '.join(sorted(self.speech.talking)) or '(nobody)'}; "
+            f"listening: {', '.join(f'{k}->{v}' for k, v in sorted(self.speech.listening.items())) or '(nobody)'}",
             f"Active area (edit scope): {self.active_area_id}",
             f"Agent area: {area_id}",
             f"Active agent: {agent.name} ({agent.id}) at {agent.position}",
@@ -1273,6 +1347,7 @@ class Session:
         if delete_result.ok and deleted_agent is not None:
             self._unregister_agent(deleted_agent)
             self.world_clock.forget_agent(deleted_agent.id)
+            self.speech.forget_agent(deleted_agent.id)
             if self.active_agent_id == deleted_agent.id:
                 fallback = self._pick_fallback_active_agent(
                     prefer_area_id=located_area_id,

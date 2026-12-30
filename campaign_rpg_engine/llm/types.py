@@ -22,3 +22,5 @@ class LLMResponse:
     cached_tokens: int | None = None
     model: str | None = None
     raw_response: str | None = None
+    retried: bool = False
+    """True when the first reply was bad and this is the second try."""

@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from campaign_rpg_engine.speech import SpeechLine
 
 
 @dataclass(frozen=True)
@@ -32,3 +36,6 @@ class ActionOutcome:
 
     about: tuple[str, ...] = ()
     """Agent ids the passive line is about (the actor is used when empty and ``fact``)."""
+
+    speech: SpeechLine | None = None
+    """For say/shout: the line, so the right people hear it (see ``campaign_rpg_engine.speech``)."""
