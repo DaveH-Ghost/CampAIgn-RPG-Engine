@@ -7,7 +7,9 @@ from campaign_rpg_engine.llm import client as client_mod
 from campaign_rpg_engine.llm.client import (
     DEFAULT_LLM_MAX_REPLY_TOKENS,
     HIGH_REASONING_MAX_REPLY_TOKENS,
+    TURN_MAX_REPLY_TOKENS,
     LLMParseError,
+    get_compound_turn,
     get_llm_max_reply_tokens,
     get_structured_turn,
     get_text_completion,
@@ -64,6 +66,23 @@ def test_default_cap_is_generous_and_can_be_changed(monkeypatch):
         assert get_llm_max_reply_tokens() is None
     monkeypatch.setenv("LLM_MAX_REPLY_TOKENS", "lots")
     assert get_llm_max_reply_tokens() == HIGH_REASONING_MAX_REPLY_TOKENS
+
+
+def test_turns_get_a_tight_cap_when_reasoning_is_off(monkeypatch):
+    """Real turns stay under ~400 tokens; a runaway is cut off at 2,000, not 32,000."""
+    monkeypatch.delenv("LLM_MAX_REPLY_TOKENS", raising=False)
+    monkeypatch.setenv("LLM_REASONING", "off")
+    assert get_llm_max_reply_tokens(turn=True) == TURN_MAX_REPLY_TOKENS == 2_000
+    assert get_llm_max_reply_tokens() == DEFAULT_LLM_MAX_REPLY_TOKENS  # memory writers keep room
+    calls = _fake_client(monkeypatch, GOOD_TURN)
+    get_compound_turn("prompt")
+    assert calls[-1]["max_tokens"] == 2_000
+    # Hidden thinking counts toward the cap, so reasoning modes keep the generous one.
+    monkeypatch.setenv("LLM_REASONING", "medium")
+    assert get_llm_max_reply_tokens(turn=True) == DEFAULT_LLM_MAX_REPLY_TOKENS
+    monkeypatch.setenv("LLM_MAX_REPLY_TOKENS", "5000")
+    monkeypatch.setenv("LLM_REASONING", "off")
+    assert get_llm_max_reply_tokens(turn=True) == 5_000
 
 
 def test_every_call_sends_the_cap(monkeypatch):

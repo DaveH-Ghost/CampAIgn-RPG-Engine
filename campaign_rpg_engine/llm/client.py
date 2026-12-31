@@ -420,28 +420,34 @@ def get_llm_request_timeout() -> float | None:
     return value
 
 
-# Reply length cap. Set far above any real reply (turns ~1,000 output tokens,
+# Reply length cap. Set far above any real reply (turns ~400 output tokens,
 # a memory writer ~1,500), so only a runaway reaches it: on Dec 29 a turn
 # reply ran to ~230,000 characters of junk and stalled the game for minutes.
 # Hidden reasoning counts toward it on OpenRouter, hence the extra room.
+# Turns with reasoning off get a tighter cap: the longest of ~450 real turns
+# was under 400 tokens, and a runaway at 32,000 cost minutes and real money.
 LLM_MAX_REPLY_TOKENS_ENV = "LLM_MAX_REPLY_TOKENS"
 DEFAULT_LLM_MAX_REPLY_TOKENS = 32_000
+TURN_MAX_REPLY_TOKENS = 2_000
 HIGH_REASONING_MAX_REPLY_TOKENS = 64_000
 REPLY_TOO_LONG_CODE = "ERR:REPLY_TOO_LONG"
 
 
-def get_llm_max_reply_tokens() -> int | None:
+def get_llm_max_reply_tokens(*, turn: bool = False) -> int | None:
     """Most output tokens one reply may use, or ``None`` for no cap.
 
     ``LLM_MAX_REPLY_TOKENS`` overrides the default (32,000; 64,000 when
-    ``LLM_REASONING`` is ``high`` or ``xhigh``). ``0`` / ``off`` / ``none``
-    disables the cap. Invalid values fall back to the default.
+    ``LLM_REASONING`` is ``high`` or ``xhigh``; 2,000 for a *turn* reply when
+    ``LLM_REASONING`` is ``off``). ``0`` / ``off`` / ``none`` disables the cap.
+    Invalid values fall back to the default.
     """
-    default = (
-        HIGH_REASONING_MAX_REPLY_TOKENS
-        if get_llm_reasoning() in ("high", "xhigh")
-        else DEFAULT_LLM_MAX_REPLY_TOKENS
-    )
+    reasoning = get_llm_reasoning()
+    if reasoning in ("high", "xhigh"):
+        default = HIGH_REASONING_MAX_REPLY_TOKENS
+    elif turn and reasoning == "off":
+        default = TURN_MAX_REPLY_TOKENS
+    else:
+        default = DEFAULT_LLM_MAX_REPLY_TOKENS
     raw = os.getenv(LLM_MAX_REPLY_TOKENS_ENV, "").strip().lower()
     if not raw:
         return default
@@ -1337,4 +1343,6 @@ def get_compound_turn(
     if response_schema is None and dynamic_turn_schema_enabled():
         key = prompt.combined() if isinstance(prompt, PromptMessages) else prompt
         response_schema = lookup_turn_schema(key)
+    if kwargs.get("max_tokens") is None:
+        kwargs["max_tokens"] = get_llm_max_reply_tokens(turn=True)
     return get_structured_turn(prompt, AgentCompoundTurn, response_schema=response_schema, **kwargs)
