@@ -293,8 +293,10 @@ def _execute_interact_action(
         if handler_result:
             return ActionOutcome(result=handler_result)
 
+    from campaign_rpg_engine.group import actor_text
+
     template_ctx = InteractTemplateContext(
-        actor=agent.name,
+        actor=actor_text(agent),
         object_name=obj.name,
         object_start=object_start,
         object_end=obj.position,
@@ -434,6 +436,28 @@ def interact_phases(
 
     if path_err is not None:
         return InteractPhaseResult(path_move=path_move, outcome=path_err)
+
+    from campaign_rpg_engine.group import finish_group, is_group_action, join_group
+
+    if is_group_action(action) and not finish_busy and _in_range(agent, obj, action):
+        joined = join_group(agent, area, obj, action, action_name, session)
+        if joined is not None:
+            return InteractPhaseResult(path_move=path_move, outcome=joined)
+        # Complete with nothing left to wait for: everyone does it now.
+        outcome = finish_group(
+            agent,
+            area,
+            lambda: _execute_interact_action(
+                agent,
+                area,
+                obj,
+                action,
+                action_name,
+                session=session,
+                source_area_id=source_area_id,
+            ),
+        )
+        return InteractPhaseResult(path_move=path_move, outcome=outcome)
 
     if action.rounds > 1 and not finish_busy and _in_range(agent, obj, action):
         from campaign_rpg_engine.busy import action_words, duration_text, start_busy

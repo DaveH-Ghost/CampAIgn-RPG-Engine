@@ -117,6 +117,8 @@ def deserialize_object_action(name: str, data: dict[str, Any]) -> ObjectAction:
         enabled=bool(data.get("enabled", True)),
         fact=bool(data.get("fact", False)),
         rounds=max(1, int(data.get("rounds", 1) or 1)),
+        people=max(1, int(data.get("people", 1) or 1)),
+        max_people=max(0, int(data.get("max_people", 0) or 0)),
     )
 
 

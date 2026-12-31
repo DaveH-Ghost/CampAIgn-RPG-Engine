@@ -74,6 +74,10 @@ def busy_situation_line(session: Any, agent: Agent, area: Area) -> str | None:
     busy = agent.busy
     if not busy:
         return None
+    if busy.get("group"):
+        from campaign_rpg_engine.group import group_situation_line
+
+        return group_situation_line(session, agent, area, busy_label(agent, area))
     left = int(busy.get("rounds", 1)) - int(busy.get("done", 1))
     return (
         f"You're busy: {busy_label(agent, area)}, {left} more round{'s' if left != 1 else ''} "

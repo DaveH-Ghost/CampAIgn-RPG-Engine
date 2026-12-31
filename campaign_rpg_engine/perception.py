@@ -348,6 +348,10 @@ def _format_object_interaction_lines(
         if action.rounds > 1:
             # Timed action (campaign_rpg_engine.busy): how long it keeps you busy.
             range_label += f", {action.rounds} rounds"
+        from campaign_rpg_engine.group import group_vision_note, is_group_action
+
+        if is_group_action(action):
+            range_label += f", {group_vision_note(agent, area, obj, action_name)}"
         if is_object_action_reachable_after_move(agent, area, obj, action):
             lines.append(f"  - {action_name} ({range_label})")
         else:

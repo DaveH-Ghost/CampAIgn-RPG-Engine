@@ -164,7 +164,7 @@ def _busy_carry_on(agent: Agent, turn: AgentCompoundTurn) -> AgentCompoundTurn:
     return turn.model_copy(update=update) if update else turn
 
 
-def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn):
+def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session=None):
     """A busy character's turn (``campaign_rpg_engine.busy``): moving or another
     action stops the action in progress; otherwise it counts one more round and,
     on the last one, the action runs for real. Returns the steps that go before
@@ -179,6 +179,8 @@ def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn):
     if not busy:
         return [], nothing
     label = busy_label(agent, area)
+    if busy.get("group"):
+        return _group_busy_phase(agent, area, turn, session, label)
     if stops_busy(turn):
         agent.busy = None
         stopped = ActionOutcome(result=f"(You stopped: {label}; it isn't done.)", passive_result="")
@@ -210,6 +212,65 @@ def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn):
                 phases.outcome,
                 target=str(busy.get("object_id", "")),
                 content=str(busy.get("action", "")),
+            )
+        ]
+
+    return [], finish
+
+
+def _group_busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session, label: str):
+    """A group action member's turn (``campaign_rpg_engine.group``)."""
+    from campaign_rpg_engine.busy import stops_busy
+    from campaign_rpg_engine.group import (
+        finish_group,
+        leave_group,
+        members_of,
+        names_text,
+        rounds_left,
+    )
+
+    busy = agent.busy or {}
+
+    def nothing(_session, _source_area_id) -> list[TurnStep]:
+        return []
+
+    def say(text: str):
+        line = ActionOutcome(result=text, passive_result="")
+        return lambda _s, _a: [_make_step("verb", turn.reasoning, line)]
+
+    if stops_busy(turn):
+        passive = leave_group(agent, area)
+        gave_up = ActionOutcome(result=f"(You gave up: {label}.)", passive_result=passive)
+        return [_make_step("verb", turn.reasoning, gave_up)], nothing
+    object_id, action_name = str(busy.get("object_id", "")), str(busy.get("action", ""))
+    others = names_text(
+        [m.name for m in members_of(area, object_id, action_name) if m.id != agent.id]
+    )
+    with_text = f" with {others}" if others else ""
+    if busy.get("start_round") is None:
+        return [], say(f"You're still waiting to {label}{with_text}.")
+    left = rounds_left(busy, session)
+    if left > 0:
+        rounds = int(busy.get("rounds", 1))
+        return [], say(f"You keep at it: {label}{with_text} ({rounds - left} of {rounds} rounds).")
+
+    def finish(session_, source_area_id) -> list[TurnStep]:
+        phases = finish_group(
+            agent,
+            area,
+            lambda: do_interact_phases(
+                agent,
+                area,
+                object_id,
+                action_name,
+                session=session_,
+                source_area_id=source_area_id,
+                finish_busy=True,
+            ),
+        )
+        return [
+            _make_step(
+                "interact", turn.reasoning, phases.outcome, target=object_id, content=action_name
             )
         ]
 
@@ -569,7 +630,7 @@ def run_compound_turn(
             trigger_fired = set()
         add_trigger_results(nav_steps)
 
-        busy_before, busy_after = _busy_phase(agent, area, turn)
+        busy_before, busy_after = _busy_phase(agent, area, turn, session)
         action_steps = execute_action_phase(
             agent,
             area,

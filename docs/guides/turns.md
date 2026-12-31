@@ -195,6 +195,24 @@ it's used, as every action did before). With 2 or more, using it makes the chara
 - `Agent.busy` holds the action in progress and is saved with the game, so undo keeps it.
 - Set it with `rounds N` on `add-action` / `create-object`, or `"rounds"` in a saved action.
 
+## Group actions
+
+An object action with `people` 2 or more needs several characters
+(`campaign_rpg_engine.group`). The first to use it gets ready and waits ("waiting
+for 1 more"); others join by using the same action, up to `max_people` (0 = no
+limit). Once enough are there, the `rounds` countdown starts on the shared round
+count, so it ends for everyone together: on the first member's turn in the last
+round the action runs once. With `rounds` 1 it runs as soon as the last person
+joins.
+
+- Members are busy: talking, looking, emoting and listening keep them in; moving
+  or another action means they give up. Below `people`, the countdown stops and
+  it waits again. The first one can give up while waiting.
+- `{actor}` in the action's texts names everyone ("Bram and Ivy lift the tree").
+  Handlers can call `group_members(agent)` to get them (team rolls, contests).
+- Vision shows "needs 2 people", "Bram waiting for 1 more, join", "full: ...".
+- Saved on each member's `Agent.busy` (`group`, `start_round`), so undo keeps it.
+
 ## Sleep and wake
 
 (Jan 1, 2027; `campaign_rpg_engine.sleep`.) `put_to_sleep(session, agent, rounds=N)` or

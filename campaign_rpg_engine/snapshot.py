@@ -43,6 +43,10 @@ def serialize_object_action(action: ObjectAction) -> dict[str, Any]:
         data["fact"] = True
     if action.rounds > 1:
         data["rounds"] = action.rounds
+    if action.people > 1:
+        data["people"] = action.people
+    if action.max_people:
+        data["max_people"] = action.max_people
     if action.kind == "trigger":
         data["halt_movement"] = action.halt_movement
         data["delete_after_trigger"] = action.delete_after_trigger

@@ -53,6 +53,16 @@ class ObjectAction:
     moving or another action stops it (``campaign_rpg_engine.busy``).
     """
 
+    people: int = 1
+    """
+    People needed before it starts (Dave, Jan 1 2027). 2+ makes it a group action
+    (``campaign_rpg_engine.group``): the first to use it waits, others join, and
+    the ``rounds`` countdown starts once enough people are there.
+    """
+
+    max_people: int = 0
+    """Most people who can join a group action (0 = no limit)."""
+
     fact: bool = False
     """
     The passive line is an engine fact (e.g. "Bran unlocks the cage door").

@@ -148,6 +148,8 @@ _HANDLER_PARAM_EXCLUDED_FIELDS = frozenset(
         "enabled",
         "fact",
         "rounds",
+        "people",
+        "max-people",
     }
 )
 
@@ -251,6 +253,25 @@ def parse_object_action_fields(
         if rounds < 1:
             return None, "rounds must be 1 or more (1 = happens on the turn it's used)."
 
+    people, max_people = 1, 0
+    for key in ("people", "max-people"):
+        if key not in fields:
+            continue
+        try:
+            value = int(fields[key])
+        except ValueError:
+            return None, f"{key} must be a whole number (got {fields[key]!r})."
+        if key == "people":
+            if value < 1:
+                return None, "people must be 1 or more (2+ makes it a group action)."
+            people = value
+        else:
+            if value < 0:
+                return None, "max-people must be 0 (no limit) or more."
+            max_people = value
+    if max_people and max_people < people:
+        return None, "max-people can't be less than people."
+
     handler_id, handler_params, err = parse_handler_from_fields(fields)
     if err:
         return None, err
@@ -269,6 +290,8 @@ def parse_object_action_fields(
         enabled=enabled,
         fact=fact,
         rounds=rounds,
+        people=people,
+        max_people=max_people,
     )
     return {name: action}, None
 
@@ -320,6 +343,8 @@ def create_object_from_args(area: Area, arg: str) -> tuple[Object | None, str]:
             "enabled",
             "fact",
             "rounds",
+            "people",
+            "max-people",
         },
         allow_extra=True,
     )
@@ -357,6 +382,8 @@ def _edit_object_add_action(obj: Object, tokens: list[str]) -> str:
             "enabled",
             "fact",
             "rounds",
+            "people",
+            "max-people",
         },
         allow_extra=True,
     )
