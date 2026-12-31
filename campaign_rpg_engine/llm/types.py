@@ -24,3 +24,5 @@ class LLMResponse:
     raw_response: str | None = None
     retried: bool = False
     """True when the first reply was bad and this is the second try."""
+    provider: str | None = None
+    """Which provider answered (OpenRouter names it in each reply), if known."""

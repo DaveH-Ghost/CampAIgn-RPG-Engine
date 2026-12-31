@@ -15,7 +15,7 @@ import threading
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from dotenv import load_dotenv
 from openai import APITimeoutError, OpenAI
@@ -736,10 +736,95 @@ def build_openrouter_session_headers() -> dict | None:
 OPENROUTER_PROVIDER_ENV = "OPENROUTER_PROVIDER"
 
 
+_provider_choice: list[str] | None = None
+_last_provider: str | None = None
+
+
+def set_openrouter_provider_order(order: list[str] | None) -> None:
+    """Choose the preferred provider(s) at runtime (a host's settings menu).
+    None goes back to ``OPENROUTER_PROVIDER``; [] means let OpenRouter choose
+    (sticky routing), whatever the env says. Fallbacks always stay on."""
+    global _provider_choice
+    _provider_choice = None if order is None else [str(p).strip() for p in order if str(p).strip()]
+
+
 def get_openrouter_provider_order() -> list[str]:
-    """Provider slugs from ``OPENROUTER_PROVIDER`` (comma-separated), or []."""
+    """The runtime choice, else provider slugs from ``OPENROUTER_PROVIDER``
+    (comma-separated), else []."""
+    if _provider_choice is not None:
+        return list(_provider_choice)
     raw = os.getenv(OPENROUTER_PROVIDER_ENV, "")
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def _note_provider(response: Any) -> str | None:
+    """Remember which provider answered (OpenRouter adds ``provider`` to replies)."""
+    global _last_provider
+    provider = getattr(response, "provider", None)
+    if provider is None:
+        extra = getattr(response, "model_extra", None) or {}
+        provider = extra.get("provider") if isinstance(extra, dict) else None
+    if isinstance(provider, str) and provider.strip():
+        _last_provider = provider.strip()
+        return _last_provider
+    return None
+
+
+def last_llm_provider() -> str | None:
+    """The provider that answered the most recent call (also for broken replies)."""
+    return _last_provider
+
+
+def _per_million(value: Any) -> float | None:
+    try:
+        return float(value) * 1_000_000
+    except (TypeError, ValueError):
+        return None
+
+
+def list_openrouter_endpoints(model: str | None = None, *, timeout: float = 20.0) -> list[dict]:
+    """Every provider OpenRouter offers for *model* (default: the configured
+    one), with prices in USD per million tokens. Read-only: nothing is chosen."""
+    import httpx
+
+    model = resolve_llm_model(model)
+    key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    reply = httpx.get(
+        f"https://openrouter.ai/api/v1/models/{model}/endpoints", headers=headers, timeout=timeout
+    )
+    reply.raise_for_status()
+    rows = []
+    for endpoint in (reply.json().get("data") or {}).get("endpoints") or []:
+        pricing = endpoint.get("pricing") or {}
+        rows.append(
+            {
+                "tag": endpoint.get("tag") or "",
+                "provider_name": endpoint.get("provider_name") or "",
+                "quantization": endpoint.get("quantization") or "unknown",
+                "caches": bool(endpoint.get("supports_implicit_caching"))
+                or pricing.get("input_cache_read") is not None,
+                "input": _per_million(pricing.get("prompt")),
+                "output": _per_million(pricing.get("completion")),
+                "cache_read": _per_million(pricing.get("input_cache_read")),
+                "uptime_1d": endpoint.get("uptime_last_1d"),
+                "status": endpoint.get("status"),
+            }
+        )
+    return rows
+
+
+def turn_cost(
+    row: dict, cache_share: float, prompt_tokens: int = 4000, completion_tokens: int = 250
+) -> float | None:
+    """Estimated USD for one turn on this provider when *cache_share* (0-1) of the
+    prompt is read from cache. A provider that doesn't cache pays full price."""
+    if row.get("input") is None or row.get("output") is None:
+        return None
+    share = max(0.0, min(1.0, float(cache_share))) if row.get("caches") else 0.0
+    cache_price = row["cache_read"] if row.get("cache_read") is not None else row["input"]
+    prompt_cost = prompt_tokens * (row["input"] * (1 - share) + cache_price * share)
+    return (prompt_cost + completion_tokens * row["output"]) / 1_000_000
 
 
 def build_provider_extra_body() -> dict | None:
@@ -1248,6 +1333,7 @@ def _structured_turn_once(
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
+    provider = _note_provider(response)
     _check_reply_length(response, cap)
 
     content = response.choices[0].message.content
@@ -1275,6 +1361,7 @@ def _structured_turn_once(
         cached_tokens=cached_tokens,
         model=model,
         raw_response=content,
+        provider=provider,
     )
 
 
@@ -1321,6 +1408,7 @@ def _text_completion_once(
         )
     except Exception as exc:
         _reraise_classified_api_error(exc)
+    provider = _note_provider(response)
     _check_reply_length(response, cap)
 
     content = response.choices[0].message.content
@@ -1344,6 +1432,7 @@ def _text_completion_once(
         cached_tokens=cached_tokens,
         model=model,
         raw_response=text,
+        provider=provider,
     )
 
 
