@@ -165,7 +165,9 @@ def build_locked_turn_schema(
         "look": _ids_or_null(visible_ids),
         "say": _nullable(dict(_STRING)),
         "shout": _nullable(dict(_STRING)),
-        "to": _nullable({"type": "array", "items": {"type": "string", "enum": other_ids}})
+        "to": _nullable(
+            {"type": "array", "items": {"type": "string", "enum": [*other_ids, "everyone"]}}
+        )
         if other_ids
         else dict(_NULL),
         "tone": _nullable({"type": "array", "items": {"type": "string", "enum": list(TONE_WORDS)}}),

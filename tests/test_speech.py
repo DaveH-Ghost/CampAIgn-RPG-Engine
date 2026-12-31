@@ -448,3 +448,15 @@ def test_emote_to_everyone_is_seen_by_the_whole_area():
         text = _memory(session, other)
         assert "Explorer raised his mug high." in text
         assert "at everyone" not in text
+
+
+def test_say_to_everyone_is_heard_by_the_whole_area_without_attention():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _round(session, ids, explorer={"say": "Evening, all!", "to": ["everyone"]})
+    for other in (pip, ottilie):
+        assert 'Explorer says to everyone: "Evening, all!"' in _memory(session, other)
+    assert not session.speech.attention  # like a shout: nobody's attention changes
+    # No "nobody heard you" retry note for it.
+    turn = _turn(say="Hi all.", to=["Everyone"])
+    assert session.speech_problem(turn, explorer) is None

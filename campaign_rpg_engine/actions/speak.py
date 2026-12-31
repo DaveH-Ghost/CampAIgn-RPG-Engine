@@ -13,10 +13,12 @@ from campaign_rpg_engine.action_outcome import ActionOutcome
 from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area
 from campaign_rpg_engine.speech import (
+    EVERYONE_TARGET,
     SpeechLine,
     SpeechState,
     clean_tone,
     resolve_speech_targets,
+    says_to_everyone,
 )
 
 SAY_NO_TARGET_RESULT = (
@@ -39,12 +41,14 @@ def speak(
     """
     text = (content or "").strip()
     tone_words = clean_tone(tone)
-    if shout:
+    if shout or says_to_everyone(to):
+        # A say to "everyone" is heard like a shout (whole area, no attention).
         line = SpeechLine(
             speaker_id=agent.id,
             speaker_name=agent.name,
             text=text,
             shout=True,
+            to_names=() if shout else (EVERYONE_TARGET,),
             tone=tone_words,
         )
     else:

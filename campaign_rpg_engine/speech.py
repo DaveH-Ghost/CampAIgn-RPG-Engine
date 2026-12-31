@@ -95,6 +95,14 @@ def join_names(names: Sequence[str]) -> str:
     return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
+EVERYONE_TARGET = "everyone"
+"""Emote target or say "to" meaning the whole area (Dave, Dec 31)."""
+
+
+def is_everyone_target(target: str | None) -> bool:
+    return (target or "").strip().lower() == EVERYONE_TARGET
+
+
 @dataclass(frozen=True)
 class SpeechLine:
     """One line of speech: a say to people, or a shout."""
@@ -111,13 +119,22 @@ class SpeechLine:
     def tags(self) -> str:
         return tag_text(self.tone)
 
+    @property
+    def to_everyone(self) -> bool:
+        """A say to "everyone": heard like a shout, worded as a say."""
+        return self.shout and self.to_names == (EVERYONE_TARGET,)
+
     def actor_text(self) -> str:
+        if self.to_everyone:
+            return f'You said to everyone{self.tags}: "{self.text}"'
         if self.shout:
             return f'You shouted{self.tags}: "{self.text}"'
         return f'You said to {join_names(self.to_names)}{self.tags}: "{self.text}"'
 
     def heard_text(self, observer_id: str) -> str:
         """What a hearer gets (a target sees "you")."""
+        if self.to_everyone:
+            return f'{self.speaker_name} says to everyone{self.tags}: "{self.text}"'
         if self.shout:
             return f'{self.speaker_name} shouts{self.tags}: "{self.text}"'
         if observer_id in self.to_ids:
@@ -160,6 +177,11 @@ class SpeechLine:
         )
 
 
+def says_to_everyone(to: Sequence[str] | None) -> bool:
+    """True when *to* names "everyone": the whole area hears (like a shout)."""
+    return any(is_everyone_target(str(name)) for name in (to or ()))
+
+
 def resolve_speech_targets(agent: Agent, area: Area, to: Sequence[str] | None) -> list[Agent]:
     """Agents in *area* named by *to* (ids first, then names, case ignored).
 
@@ -190,20 +212,14 @@ def speech_problem(agent: Agent, area: Area, turn: Any) -> str | None:
     shout = str(getattr(turn, "shout", None) or "").strip()
     if say and shout:
         return SAY_AND_SHOUT_NOTE
-    if say and not resolve_speech_targets(agent, area, getattr(turn, "to", None)):
+    to = getattr(turn, "to", None)
+    if say and not says_to_everyone(to) and not resolve_speech_targets(agent, area, to):
         return SAY_NEEDS_TARGET_NOTE
     return None
 
 
 ATTENTION_ROUNDS = 3
 """Rounds attention lasts after two people last said something to each other."""
-
-EVERYONE_TARGET = "everyone"
-"""Emote target meaning the whole area sees it (Dave, Dec 31)."""
-
-
-def is_everyone_target(target: str | None) -> bool:
-    return (target or "").strip().lower() == EVERYONE_TARGET
 
 
 def _pair(a: str, b: str) -> str:
