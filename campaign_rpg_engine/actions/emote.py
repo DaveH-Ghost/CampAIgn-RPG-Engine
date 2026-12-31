@@ -20,8 +20,10 @@ def emote(agent: Agent, area: Area, target: str, action_name: str) -> ActionOutc
     tagged with ``[emote]`` so models treat the beat as cosmetic roleplay.
     """
     verb = normalize_emote_verb(agent.name, action_name)
+    from campaign_rpg_engine.speech import is_everyone_target
+
     target_id = (target or "").strip()
-    if not target_id:
+    if not target_id or is_everyone_target(target_id):
         line = format_emote_line(agent.name, verb, "")
         return ActionOutcome(result=line, passive_result=line)
     actor_phrase = emote_target_phrase_for_actor(area, agent, target_id)

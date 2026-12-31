@@ -409,3 +409,42 @@ def test_vision_shown_to_people_follows_the_coordinate_mode():
     assert session.snapshot()["passive_vision"] == vision
     session.set_coordinate_mode("full")
     assert session.passive_vision_for(explorer).startswith("You are at (")
+
+
+# --- emotes (Dave, Dec 31): seen by the target and the conversation -----------
+
+
+def test_emote_is_seen_by_its_target_not_the_room():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _round(session, ids, explorer={"action": "emote", "verb": "winked", "target": pip})
+    assert "Explorer winked at you" in _memory(session, pip)
+    assert "winked" not in _memory(session, ottilie)
+    # A target given by name works too.
+    _round(session, ids, explorer={"action": "emote", "verb": "nodded", "target": "Ottilie"})
+    assert "nodded" in _memory(session, ottilie)
+
+
+def test_emote_without_target_is_seen_by_the_conversation_and_listeners():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _round(session, ids, explorer={"action": "emote", "verb": "sighed"})
+    assert "sighed" not in _memory(session, pip) + _memory(session, ottilie)
+    _round(session, ids, explorer={"say": "Hi Pip.", "to": [pip]})
+    _round(session, ids, explorer={"action": "emote", "verb": "rubbed his neck"})
+    assert "rubbed his neck" in _memory(session, pip)
+    assert "rubbed his neck" not in _memory(session, ottilie)
+
+
+def test_emote_to_everyone_is_seen_by_the_whole_area():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _round(
+        session,
+        ids,
+        explorer={"action": "emote", "verb": "raised his mug high", "target": "everyone"},
+    )
+    for other in (pip, ottilie):
+        text = _memory(session, other)
+        assert "Explorer raised his mug high." in text
+        assert "at everyone" not in text

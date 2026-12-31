@@ -52,9 +52,11 @@ def _witness_text_for_emote(
     emote_step: TurnStep,
     observer: Agent,
 ) -> str:
+    from campaign_rpg_engine.speech import is_everyone_target
+
     action_name = (emote_step.content or "").strip()
     target = (emote_step.target or "").strip()
-    if not target:
+    if not target or is_everyone_target(target):
         return format_emote_line(actor.name, action_name, "")
     phrase = emote_target_phrase_for_witness(area, target, observer)
     return format_emote_line(actor.name, action_name, phrase, target)
@@ -95,6 +97,17 @@ def _speech_for_observer(
     return "", ""
 
 
+def _emote_target_agent_id(area: Area, target: str | None) -> str | None:
+    """The agent an emote is aimed at (id or name), or None."""
+    wanted = (target or "").strip().lower()
+    if not wanted:
+        return None
+    for agent in area.agents:
+        if wanted in (agent.id.lower(), agent.name.lower()):
+            return agent.id
+    return None
+
+
 def broadcast_actor_turn(
     area: Area,
     actor: Agent,
@@ -119,6 +132,10 @@ def broadcast_actor_turn(
     fact (``TurnStep.fact``) is passed on as ``WitnessedEvent.fact``, with the
     step's ``about`` ids (or the actor when none are given).
 
+    Emotes (Dave, Dec 31): with *speech_state*, an emote is seen by its target,
+    anyone with attention on the actor and anyone listening to them (who can
+    see the actor); target "everyone" shows it to everyone who can see them.
+
     Speech (``TurnStep.speech``): a shout is heard by everyone active in the
     area; a say by the people spoken to, anyone listening to the speaker or
     to them, and anyone with attention on the speaker (*speech_state*),
@@ -130,6 +147,18 @@ def broadcast_actor_turn(
         return
     actor_zones = zones_at(area, departed_from or actor.position, area_id)
     tags = area_tags(area)
+    from campaign_rpg_engine.speech import is_everyone_target
+
+    emote_audience: dict[int, set[str] | None] = {}
+    for index, step in enumerate(witness_steps):
+        if (
+            step.kind == "emote"
+            and speech_state is not None
+            and not is_everyone_target(step.target)
+        ):
+            emote_audience[index] = speech_state.emote_audience(
+                actor.id, _emote_target_agent_id(area, step.target)
+            )
 
     for observer in area.agents:
         if observer.inactive:
@@ -137,8 +166,11 @@ def broadcast_actor_turn(
         if observer.id == actor.id:
             continue
         sees_actor = departed_from is not None or can_observe_agent(observer, actor, area)
-        for step in witness_steps:
+        for index, step in enumerate(witness_steps):
             if observer.id in step.passive_witness_exclude_agent_ids:
+                continue
+            audience = emote_audience.get(index)
+            if audience is not None and observer.id not in audience:
                 continue
             kind = step.kind
             if step.kind == "speak" and step.speech is not None:

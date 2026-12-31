@@ -198,6 +198,13 @@ def speech_problem(agent: Agent, area: Area, turn: Any) -> str | None:
 ATTENTION_ROUNDS = 3
 """Rounds attention lasts after two people last said something to each other."""
 
+EVERYONE_TARGET = "everyone"
+"""Emote target meaning the whole area sees it (Dave, Dec 31)."""
+
+
+def is_everyone_target(target: str | None) -> bool:
+    return (target or "").strip().lower() == EVERYONE_TARGET
+
 
 def _pair(a: str, b: str) -> str:
     return "|".join(sorted((a, b)))
@@ -290,6 +297,16 @@ class SpeechState:
             names = ["you" if i == agent.id else n for i, n in zip(line.to_ids, line.to_names)]
             hints[other_id] = f"talking to {join_names(names)}"
         return hints
+
+    def emote_audience(self, actor_id: str, target: str | None) -> set[str]:
+        """Who sees an emote (Dave, Dec 31): its target, anyone with attention on
+        *actor_id*, and anyone listening to them. Target "everyone": the caller
+        shows it to the whole area instead."""
+        out = self.attentive_to(actor_id)
+        out |= {listener for listener, speaker in self.listening.items() if speaker == actor_id}
+        if target:
+            out.add(target.strip())
+        return out - {actor_id}
 
     def listeners_for(self, line: SpeechLine) -> set[str]:
         """Who hears a say besides the people it's said to: anyone listening to
