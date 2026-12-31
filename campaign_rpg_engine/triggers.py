@@ -22,6 +22,44 @@ TriggerFiredSet = set[tuple[str, str, str]]
 _STEP_FROM: dict[str, tuple[int, int]] = {}
 """Agent id -> the tile they stepped from, while a path walk fires triggers."""
 
+_TURN_LINES: dict[str, list[dict]] = {}
+"""Agent id -> trigger lines held back during that agent's own turn.
+
+During a turn the mover's trigger result joins their turn result (in step
+order), and what others see is sent after the turn's own lines, so memory
+reads "moves..., says..., has left the scene." instead of the trigger line
+first. Outside a turn (a GM moving someone) lines go out at once."""
+
+
+def hold_trigger_lines(agent_id: str) -> None:
+    """Start holding trigger lines for *agent_id*'s turn."""
+    _TURN_LINES[agent_id] = []
+
+
+def take_trigger_results(agent_id: str) -> list[str]:
+    """The mover's trigger results held so far (cleared once taken)."""
+    held = _TURN_LINES.get(agent_id)
+    if not held:
+        return []
+    out = [line["result"] for line in held if line.get("result")]
+    for line in held:
+        line["result"] = ""
+    return out
+
+
+def release_trigger_lines(session: Session, agent_id: str) -> None:
+    """Stop holding and send what others see (after the turn's own lines)."""
+    for line in _TURN_LINES.pop(agent_id, []):
+        if line["passive"]:
+            session.emit_area_event(
+                line["passive"],
+                area_id=line["area_id"],
+                exclude_agent_ids=[agent_id],
+                **line["fact"],
+            )
+        if line["result"]:
+            session.emit_area_event(line["result"], agent_ids=[agent_id], **line["fact"])
+
 
 def last_step_from(agent: Agent) -> tuple[int, int] | None:
     """The tile *agent* just stepped from, for a trigger handler during a path walk
@@ -136,6 +174,17 @@ def _fire_trigger(
     )
     fact = {"fact": True, "about": [agent.id]} if action.fact else {}
     text = format_interact_template(action.passive_result, template_ctx).strip()
+    held = _TURN_LINES.get(agent.id)
+    if held is not None:
+        held.append(
+            {
+                "passive": text,
+                "area_id": start_area,
+                "fact": fact,
+                "result": format_interact_template(action.result, template_ctx).strip(),
+            }
+        )
+        return
     if text:
         # The trigger's room hears it (even if the actor was just sent away).
         session.emit_area_event(text, area_id=start_area, exclude_agent_ids=[agent.id], **fact)

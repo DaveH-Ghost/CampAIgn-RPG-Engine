@@ -91,3 +91,28 @@ def test_everyone_sees_the_right_thing(kind):
         assert "Wren goes through the door to room_b." in oskar
     assert "Wren arrives." in bea
     assert "Wren" not in cal and "floor" not in cal
+
+
+def test_trap_line_comes_after_the_turn_and_the_mover_is_told():
+    """A trigger fired mid-turn: onlookers get it after the mover's say/emote,
+    and the mover's own turn result includes the trigger's result."""
+    s, ids, door = _build("trap")
+    turn = AgentCompoundTurn(
+        reasoning="x",
+        move="4,1",
+        to=[ids["Oskar"]],
+        say="Goodbye.",
+        action="emote",
+        verb="waved",
+    )
+    result = s.run_compound_turn(turn, agent_id=ids["Wren"])
+    assert "The floor drops you into room_b!" in result.message
+    oskar = _seen(s, ids["Oskar"])
+    order = [
+        oskar.index('Wren says to you: "Goodbye."'),
+        oskar.index("[emote] Wren waved"),
+        oskar.index("The floor tips under Wren"),
+    ]
+    assert order == sorted(order), oskar
+    # Told once, not twice.
+    assert _seen(s, ids["Wren"]).count("The floor drops you into room_b!") == 1

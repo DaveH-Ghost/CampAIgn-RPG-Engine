@@ -446,29 +446,51 @@ def run_compound_turn(
 
     Pass ``nav_steps`` when navigation was already executed (e.g. debug step-nav).
     """
-    if nav_steps is None:
-        trigger_fired: set[tuple[str, str, str]] = set()
-        nav_steps = execute_nav_phase(
+    from campaign_rpg_engine.triggers import (
+        hold_trigger_lines,
+        release_trigger_lines,
+        take_trigger_results,
+    )
+
+    def add_trigger_results(steps: list[TurnStep]) -> None:
+        # A trigger fired while walking: its result joins the step that walked.
+        results = take_trigger_results(agent.id)
+        if results and steps:
+            steps[-1].result = "\n".join([steps[-1].result, *results]).strip()
+
+    if session is not None:
+        hold_trigger_lines(agent.id)
+    try:
+        if nav_steps is None:
+            trigger_fired: set[tuple[str, str, str]] = set()
+            nav_steps = execute_nav_phase(
+                agent,
+                area,
+                turn,
+                session=session,
+                trigger_fired=trigger_fired,
+            )
+        else:
+            trigger_fired = set()
+        add_trigger_results(nav_steps)
+
+        action_steps = execute_action_phase(
             agent,
             area,
             turn,
             session=session,
+            source_area_id=source_area_id,
             trigger_fired=trigger_fired,
         )
-    else:
-        trigger_fired = set()
+        add_trigger_results(action_steps)
 
-    action_steps = execute_action_phase(
-        agent,
-        area,
-        turn,
-        session=session,
-        source_area_id=source_area_id,
-        trigger_fired=trigger_fired,
-    )
-
-    record = finalize_turn_record(turn, nav_steps, action_steps, turn_number)
-    return commit_turn_record(agent, record, turn, area, session_turn=session_turn, session=session)
+        record = finalize_turn_record(turn, nav_steps, action_steps, turn_number)
+        return commit_turn_record(
+            agent, record, turn, area, session_turn=session_turn, session=session
+        )
+    finally:
+        if session is not None:
+            release_trigger_lines(session, agent.id)
 
 
 # Checklist name alias
