@@ -137,3 +137,16 @@ def test_repeating_the_action_carries_on_instead_of_restarting():
     assert "start to" not in second.message
     session.run_compound_turn(_kick(), agent_id=explorer.id)
     assert explorer.busy is None
+
+
+def test_with_the_clock_on_results_say_time_and_the_situation_keeps_rounds():
+    # Dave, Jan 1: result lines go into memory, so they carry game time; the
+    # Current Situation line is for the moment, so it keeps counting rounds.
+    session, area, explorer, pip = _scene(rounds=3)
+    session.set_world_clock(enabled=True, seconds_per_round=300)
+    first = session.run_compound_turn(_kick(), agent_id=explorer.id)
+    assert "You start to kick (Ceramic Ball); it takes about 15 minutes." in first.message
+    lines = build_current_situation(explorer, area, session)
+    assert any("You're busy: kick (Ceramic Ball), 2 more rounds" in line for line in lines)
+    second = session.run_compound_turn(_turn(say="Almost.", to=[pip.id]), agent_id=explorer.id)
+    assert "You keep at it: kick (Ceramic Ball) (about 5 minutes left)." in second.message

@@ -460,7 +460,7 @@ def interact_phases(
         return InteractPhaseResult(path_move=path_move, outcome=outcome)
 
     if action.rounds > 1 and not finish_busy and _in_range(agent, obj, action):
-        from campaign_rpg_engine.busy import action_words, duration_text, start_busy
+        from campaign_rpg_engine.busy import action_words, start_busy, time_text
 
         start_busy(agent, obj.id, action_name, action.rounds)
         words = action_words(action_name)
@@ -469,7 +469,7 @@ def interact_phases(
             outcome=ActionOutcome(
                 result=(
                     f"You start to {words} ({obj.name}); it takes "
-                    f"{duration_text(action.rounds, session)}."
+                    f"{time_text(action.rounds, session)}."
                 ),
                 passive_result=f"{agent.name} starts to {words} ({obj.name}).",
             ),

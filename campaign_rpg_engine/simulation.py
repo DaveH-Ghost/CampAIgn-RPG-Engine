@@ -153,7 +153,7 @@ def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session=None)
     action stops the action in progress; otherwise it counts one more round and,
     on the last one, the action runs for real. Returns the steps that go before
     this turn's action and a function giving the steps that go after it."""
-    from campaign_rpg_engine.busy import STOP_VERB, busy_label
+    from campaign_rpg_engine.busy import STOP_VERB, busy_label, progress_text
 
     busy = agent.busy
 
@@ -172,7 +172,8 @@ def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session=None)
     if done < rounds:
         agent.busy = {**busy, "done": done}
         going = ActionOutcome(
-            result=f"You keep at it: {label} ({done} of {rounds} rounds).", passive_result=""
+            result=f"You keep at it: {label} ({progress_text(done, rounds, session)}).",
+            passive_result="",
         )
         return [], lambda _s, _a: [_make_step("verb", turn.reasoning, going)]
 
@@ -202,6 +203,7 @@ def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session=None)
 
 def _group_busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session, label: str):
     """A group action member's turn (``campaign_rpg_engine.group``)."""
+    from campaign_rpg_engine.busy import progress_text
     from campaign_rpg_engine.group import (
         finish_group,
         members_of,
@@ -228,7 +230,9 @@ def _group_busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session
     left = rounds_left(busy, session)
     if left > 0:
         rounds = int(busy.get("rounds", 1))
-        return [], say(f"You keep at it: {label}{with_text} ({rounds - left} of {rounds} rounds).")
+        return [], say(
+            f"You keep at it: {label}{with_text} ({progress_text(rounds - left, rounds, session)})."
+        )
 
     def finish(session_, source_area_id) -> list[TurnStep]:
         phases = finish_group(

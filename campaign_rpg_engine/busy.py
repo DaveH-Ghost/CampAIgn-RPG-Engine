@@ -38,17 +38,28 @@ def action_words(action_name: str) -> str:
     return action_name.replace("_", " ").strip()
 
 
-def duration_text(rounds: int, session: Any = None) -> str:
-    """ "3 rounds" or, with the world clock on, "3 rounds, about 15 minutes"."""
-    text = f"{rounds} rounds"
+def time_text(rounds: int, session: Any = None, *, more: bool = False) -> str:
+    """How long *rounds* take, for lines that go into memory (Dave, Jan 1: memories
+    keep game time; rounds are for the moment, in Current Situation). "about 15
+    minutes" with the world clock on, else "3 rounds"; *more*: "about 15 more minutes"."""
+    extra = "more " if more else ""
     clock = getattr(session, "world_clock", None)
-    if clock is not None and clock.enabled:
-        minutes = round(rounds * clock.seconds_per_round / 60)
-        if minutes >= 120 and minutes % 60 == 0:
-            text += f", about {minutes // 60} hours"
-        elif minutes >= 1:
-            text += f", about {minutes} minute{'s' if minutes != 1 else ''}"
-    return text
+    if clock is None or not clock.enabled:
+        return f"{rounds} {extra}round{'s' if rounds != 1 else ''}"
+    minutes = round(rounds * clock.seconds_per_round / 60)
+    if minutes >= 120 and minutes % 60 == 0:
+        return f"about {minutes // 60} {extra}hours"
+    if minutes < 1:
+        return "under a minute"
+    return f"about {minutes} {extra}minute{'s' if minutes != 1 else ''}"
+
+
+def progress_text(done: int, rounds: int, session: Any = None) -> str:
+    """ "2 of 3 rounds", or "about 5 minutes left" with the clock on."""
+    clock = getattr(session, "world_clock", None)
+    if clock is None or not clock.enabled:
+        return f"{done} of {rounds} rounds"
+    return f"{time_text(rounds - done, session)} left"
 
 
 def start_busy(agent: Agent, object_id: str, action_name: str, rounds: int) -> None:

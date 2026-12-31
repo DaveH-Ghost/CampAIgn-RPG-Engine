@@ -23,7 +23,7 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from campaign_rpg_engine.action_outcome import ActionOutcome
-from campaign_rpg_engine.busy import KEEP_GOING, action_words, duration_text, register_stop_verb
+from campaign_rpg_engine.busy import KEEP_GOING, action_words, register_stop_verb, time_text
 
 if TYPE_CHECKING:
     from campaign_rpg_engine.agent import Agent
@@ -137,7 +137,7 @@ def join_group(
         if action.rounds <= 1:
             return None
         return ActionOutcome(
-            result=f"{lead}; everyone's here. It takes {duration_text(action.rounds, session)}.",
+            result=f"{lead}; everyone's here. It takes {time_text(action.rounds, session)}.",
             passive_result=f"{passive_lead}; they start.",
         )
     if start is None:
@@ -150,7 +150,7 @@ def join_group(
     if left <= 0:
         return None
     return ActionOutcome(
-        result=f"{lead}; {left} more round{'s' if left != 1 else ''} to finish.",
+        result=f"{lead}; {time_text(left, session, more=True)} to finish.",
         passive_result=f"{passive_lead}.",
     )
 
