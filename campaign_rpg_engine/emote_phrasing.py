@@ -231,3 +231,46 @@ def format_emote_line(
     else:
         body = f"{actor_name} {verb} at {phrase}."
     return f"{EMOTE_TAG} {body}"
+
+
+def emote_targets(target: str | None) -> list[str]:
+    """The targets of an emote: several people are stored joined with ", "
+    (``AgentCompoundTurn`` joins a target list)."""
+    return [part.strip() for part in (target or "").split(",") if part.strip()]
+
+
+def join_names(names: list[str]) -> str:
+    """ "Garrick", "Garrick and Holt", "Ann, Garrick and Holt"."""
+    if len(names) <= 1:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def format_emote_line_multi(
+    actor_name: str,
+    action_name: str,
+    target_phrases: list[str],
+    target_ids: list[str],
+) -> str:
+    """:func:`format_emote_line` for an emote aimed at several people (Dave, Jan 1).
+
+    The names are appended ("raised their cup at Garrick and Holt") unless the
+    text already names one of them or points at them ("waved them over"):
+    appending only some would read twice."""
+    if len(target_phrases) == 1:
+        return format_emote_line(actor_name, action_name, target_phrases[0], target_ids[0])
+    verb = normalize_emote_verb(actor_name, action_name)
+    named = emote_text_points_at_target(verb) or any(
+        emote_text_names_target(verb, phrase)
+        or emote_text_names_target(verb, target_id)
+        or _emote_text_names_agent_first_name(verb, phrase, target_id)
+        for phrase, target_id in zip(target_phrases, target_ids, strict=True)
+    )
+    phrase = join_names(target_phrases)
+    if named:
+        body = f"{actor_name} {verb}."
+    elif emote_text_ends_with_preposition(verb):
+        body = f"{actor_name} {verb} {phrase}."
+    else:
+        body = f"{actor_name} {verb} at {phrase}."
+    return f"{EMOTE_TAG} {body}"

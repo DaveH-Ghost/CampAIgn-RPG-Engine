@@ -495,3 +495,49 @@ def test_names_listed_with_everyone_win():
     )
     assert 'You said to Pip: "My heart."' in result.message
     assert "My heart." not in _memory(session, ottilie)
+
+
+# --- emotes aimed at several people (Dave, Jan 1) -------------------------------
+
+
+def test_an_emote_can_be_aimed_at_several_people():
+    area = create_initial_area()
+    explorer = area.get_agent().id
+    for spec in (
+        '"Pip" pdesc "A boy." desc "A boy." personality "x" at 0,3',
+        '"Ottilie" pdesc "A woman." desc "A woman." personality "x" at 3,0',
+        '"Bram" pdesc "A man." desc "A man." personality "x" at 3,3',
+    ):
+        create_agent_from_args(area, "name " + spec)
+    pip, ottilie, bram = (area.get_agent_by_name(n).id for n in ("Pip", "Ottilie", "Bram"))
+    session = Session(area, active_agent_id=explorer)
+    result = session.run_compound_turn(
+        _turn(action="emote", verb="raised my cup", target=["Pip", ottilie]), agent_id=explorer
+    )
+    assert result.ok, result.message
+    assert "Explorer raised their cup at Pip and Ottilie." in _memory(session, explorer)
+    assert "Explorer raised their cup at you and Ottilie." in _memory(session, pip)
+    assert "Explorer raised their cup at Pip and you." in _memory(session, ottilie)
+    assert "raised" not in _memory(session, bram)  # not aimed at him, not in the conversation
+
+
+def test_names_are_not_added_twice_and_everyone_wins():
+    session, explorer, pip, ottilie = _scene()
+    session.run_compound_turn(
+        _turn(action="emote", verb="raised a cup toward Pip", target=[pip, ottilie]),
+        agent_id=explorer,
+    )
+    assert "Explorer raised a cup toward Pip." in _memory(session, ottilie)
+    turn = _turn(action="emote", verb="waved", target=[pip, "everyone"])
+    assert turn.target == "everyone"
+
+
+def test_only_emote_takes_a_list_of_targets():
+    assert _turn(action="listen", target=["agent_pip_01"]).target == "agent_pip_01"
+    with pytest.raises(ValueError, match="takes one target"):
+        _turn(action="listen", target=["agent_pip_01", "agent_ottilie_01"])
+    session, explorer, _pip, _ottilie = _scene()
+    agent = session.get_agent(explorer)
+    schema = build_locked_turn_schema(agent, session.get_area_for_agent(agent))
+    text = str(schema)
+    assert "'type': 'array', 'items': {'type': 'string'}" in text

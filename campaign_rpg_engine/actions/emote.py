@@ -8,7 +8,9 @@ from campaign_rpg_engine.area import Area
 from campaign_rpg_engine.emote_phrasing import (
     emote_target_phrase_for_actor,
     emote_target_phrase_neutral,
+    emote_targets,
     format_emote_line,
+    format_emote_line_multi,
     normalize_emote_verb,
 )
 
@@ -22,13 +24,13 @@ def emote(agent: Agent, area: Area, target: str, action_name: str) -> ActionOutc
     verb = normalize_emote_verb(agent.name, action_name)
     from campaign_rpg_engine.speech import is_everyone_target
 
-    target_id = (target or "").strip()
-    if not target_id or is_everyone_target(target_id):
+    targets = emote_targets(target)
+    if not targets or any(is_everyone_target(t) for t in targets):
         line = format_emote_line(agent.name, verb, "")
         return ActionOutcome(result=line, passive_result=line)
-    actor_phrase = emote_target_phrase_for_actor(area, agent, target_id)
-    neutral_phrase = emote_target_phrase_neutral(area, target_id)
+    actor_phrases = [emote_target_phrase_for_actor(area, agent, t) for t in targets]
+    neutral_phrases = [emote_target_phrase_neutral(area, t) for t in targets]
     return ActionOutcome(
-        result=format_emote_line(agent.name, verb, actor_phrase, target_id),
-        passive_result=format_emote_line(agent.name, verb, neutral_phrase, target_id),
+        result=format_emote_line_multi(agent.name, verb, actor_phrases, targets),
+        passive_result=format_emote_line_multi(agent.name, verb, neutral_phrases, targets),
     )

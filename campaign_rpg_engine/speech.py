@@ -333,16 +333,16 @@ class SpeechState:
             hints[other_id] = f"talking to {join_names(names)}"
         return hints
 
-    def emote_audience(self, actor_id: str, target: str | None) -> set[str]:
-        """Who sees an emote (Dave, Dec 31): its target, anyone listening to
-        *actor_id*, and anyone with attention on them (aimed at someone: only
-        those also linked to the target, like a say). Target "everyone": the
-        caller shows it to the whole area instead."""
-        aimed = (target or "").strip()
-        out = self.in_conversation(actor_id, [aimed]) if aimed else self.attentive_to(actor_id)
+    def emote_audience(self, actor_id: str, target: str | list[str] | None) -> set[str]:
+        """Who sees an emote (Dave, Dec 31): its targets (one id or a list, Jan 1),
+        anyone listening to *actor_id*, and anyone with attention on them (aimed
+        at someone: only those also linked to a target, like a say). Target
+        "everyone": the caller shows it to the whole area instead."""
+        raw = [target] if isinstance(target, str) else list(target or [])
+        aimed = [t.strip() for t in raw if t and t.strip()]
+        out = self.in_conversation(actor_id, aimed) if aimed else self.attentive_to(actor_id)
         out |= {listener for listener, speaker in self.listening.items() if speaker == actor_id}
-        if target:
-            out.add(target.strip())
+        out.update(aimed)
         return out - {actor_id}
 
     def in_conversation(self, speaker_id: str, to_ids: Iterable[str]) -> set[str]:

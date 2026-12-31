@@ -26,7 +26,7 @@ Running agent turns with **`AgentCompoundTurn`** — the structured output shape
 | `move` | `"x,y"`, entity id, or `null` | Stay put when null |
 | `look` | entity id or `null` | After move; updates look knowledge |
 | `action` | `"interact"` \| `"emote"` \| `"verb"` \| `"listen"` \| `"none"` | Turn-ending action |
-| `target` | string or `null` | Object id for interact; for emote, who it's aimed at (sees it) or `"everyone"` (the whole area sees it); who to listen to |
+| `target` | string, list or `null` | Object id for interact; for emote, who it's aimed at (they see it; a list for several people, like `to`) or `"everyone"` (the whole area sees it); who to listen to. Only emote takes a list |
 | `verb` | string or `null` | Object action name, emote past-tense phrase, or special/inventory id |
 | `to` | list of agent ids (or names) or `null` | Who the `say` is spoken to; required with `say` |
 | `say` | string or `null` | Words for the people in `to` (~500 chars max) |

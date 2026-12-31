@@ -52,14 +52,16 @@ def _witness_text_for_emote(
     emote_step: TurnStep,
     observer: Agent,
 ) -> str:
+    from campaign_rpg_engine.emote_phrasing import emote_targets, format_emote_line_multi
     from campaign_rpg_engine.speech import is_everyone_target
 
     action_name = (emote_step.content or "").strip()
-    target = (emote_step.target or "").strip()
-    if not target or is_everyone_target(target):
+    # A name counts like its id, so the person aimed at reads "you".
+    targets = [_emote_target_agent_id(area, t) or t for t in emote_targets(emote_step.target)]
+    if not targets or any(is_everyone_target(t) for t in targets):
         return format_emote_line(actor.name, action_name, "")
-    phrase = emote_target_phrase_for_witness(area, target, observer)
-    return format_emote_line(actor.name, action_name, phrase, target)
+    phrases = [emote_target_phrase_for_witness(area, t, observer) for t in targets]
+    return format_emote_line_multi(actor.name, action_name, phrases, targets)
 
 
 def _witness_text_for_step(
@@ -156,9 +158,10 @@ def broadcast_actor_turn(
             and speech_state is not None
             and not is_everyone_target(step.target)
         ):
-            emote_audience[index] = speech_state.emote_audience(
-                actor.id, _emote_target_agent_id(area, step.target)
-            )
+            from campaign_rpg_engine.emote_phrasing import emote_targets
+
+            aimed = [_emote_target_agent_id(area, t) for t in emote_targets(step.target)]
+            emote_audience[index] = speech_state.emote_audience(actor.id, [a for a in aimed if a])
 
     for observer in area.agents:
         if observer.inactive:

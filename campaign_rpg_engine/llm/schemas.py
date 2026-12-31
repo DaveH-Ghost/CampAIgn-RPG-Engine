@@ -61,6 +61,24 @@ def _truncate_say(v: str | None) -> str | None:
     return truncate_at_sentence_boundary(text, SPEAK_MAX_CHARS)
 
 
+def _list_target(target: list[Any], action: Any) -> str | None:
+    """A target sent as a list (Dave, Jan 1: emotes aim at several people, like
+    say's ``to``). Emote: joined with ", " (``emote_phrasing.emote_targets``
+    splits it again); other actions take one target, so a list of one is
+    unwrapped and a longer one is an error."""
+    names = list(dict.fromkeys(str(t).strip() for t in target if str(t).strip()))
+    if len(names) <= 1:
+        return names[0] if names else None
+    if action == "emote":
+        from campaign_rpg_engine.speech import is_everyone_target
+
+        everyone = next((n for n in names if is_everyone_target(n)), None)
+        return everyone or ", ".join(names)
+    raise ValueError(
+        f"ERR:INVALID_TARGET: {action} takes one target, not a list ({', '.join(names)})"
+    )
+
+
 def normalize_compound_turn_payload(data: Any) -> Any:
     """Map legacy 0.4.3 JSON keys to V0.4.4 compact keys.
 
@@ -122,7 +140,7 @@ class AgentCompoundTurn(BaseModel):
         default=None,
         description=(
             "Object or agent id (or free text) for interact; optional for emote "
-            "(omit for undirected gestures) and verb."
+            "(omit for undirected gestures; a list aims it at several people) and verb."
         ),
     )
     verb: str | None = Field(
@@ -158,6 +176,9 @@ class AgentCompoundTurn(BaseModel):
                 data = {**data, "action": "none"}
             if data.get("action") == "none" and (data.get("target") or data.get("verb")):
                 data = {**data, "target": None, "verb": None}
+            target = data.get("target")
+            if isinstance(target, list):
+                data = {**data, "target": _list_target(target, data.get("action"))}
             action = data.get("action")
             if action == "speak":
                 raise ValueError(

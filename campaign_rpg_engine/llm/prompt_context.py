@@ -233,7 +233,7 @@ Rules:
 - tone: up to 2 of {tones}. Hearers see it.
 - listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
-- emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Seen by your target and people talking with you; target "everyone" only for something the whole room should notice. Tagged [emote].
+- emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Seen by your target(s) (a list like "to") and people talking with you; "everyone" only for something the whole room should notice. Tagged [emote].
 - [emote]: roleplay gesture/expression — it does not move entities or change objects, but witnesses remember it and it can matter socially.
 {verb_line}
 - action "none": skip interact/emote/special/listen after optional move/look/speak.
@@ -256,7 +256,7 @@ Rules:
 - tone: up to 2 of {tones}. Hearers see it.
 - listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
-- emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Seen by your target and people talking with you; target "everyone" only for something the whole room should notice. Tagged [emote].
+- emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Seen by your target(s) (a list like "to") and people talking with you; "everyone" only for something the whole room should notice. Tagged [emote].
 - [emote]: roleplay gesture/expression — it does not move entities or change objects, but witnesses remember it and it can matter socially.
 {verb_line}
 - action "none": skip interact/emote/special/listen after optional move/look/speak.

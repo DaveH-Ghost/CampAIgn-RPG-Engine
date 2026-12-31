@@ -181,11 +181,14 @@ def build_locked_turn_schema(
             )
         )
     variants.append(
-        # Emote accepts any free-text target (or none), so it is not locked.
+        # Emote accepts any free-text target, a list of them (several people), or
+        # none, so it is not locked.
         _variant(
             common,
             action="emote",
-            target=_nullable(dict(_STRING)),
+            target={
+                "anyOf": [dict(_STRING), {"type": "array", "items": dict(_STRING)}, dict(_NULL)]
+            },
             verb=dict(_STRING),
         )
     )
