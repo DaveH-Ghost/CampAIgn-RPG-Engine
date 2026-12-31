@@ -183,7 +183,7 @@ it's used, as every action did before). With 2 or more, using it makes the chara
 - The turn it starts is round 1: "You start to make latte (Espresso Machine); it takes 3 rounds, about
   15 minutes." Others see "Juno starts to make latte (Espresso Machine)." The action's own result
   doesn't happen yet.
-- Each of the character's later turns is one more round ("You keep at it: ... (2 of 3 rounds).").
+- Each of the character's later turns is one more round ("You keep at it: ... (2 of 3 rounds)."; with the world clock on, result lines say game time instead, "(about 5 minutes left)", since they go into memory).
   Each character acts once per round, so its own turns match the world clock.
 - The busy character still gets a full turn every round and is **held in place**: it can talk, look,
   emote, listen and use anything within reach (sip a drink while the latte brews). Moving, reaching
