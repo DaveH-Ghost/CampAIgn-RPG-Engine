@@ -1115,6 +1115,9 @@ class Session:
                 round=ended,
                 clock_seconds=self.world_clock.seconds,
             )
+            from campaign_rpg_engine.sleep import wake_due_sleepers
+
+            wake_due_sleepers(self)
 
     def set_world_clock(
         self,
@@ -1150,6 +1153,9 @@ class Session:
             clock.enabled = bool(enabled)
         self.world_clock = clock
         self._emit_event("world_clock_changed", clock=clock)
+        from campaign_rpg_engine.sleep import wake_due_sleepers
+
+        wake_due_sleepers(self)
         state = "on" if clock.enabled else "off"
         return SessionResult(ok=True, message=f"World clock {state}: {clock.text()}.")
 
@@ -1160,6 +1166,9 @@ class Session:
         except (TypeError, ValueError) as exc:
             return SessionResult(ok=False, message=str(exc), error_code="world-clock")
         self._emit_event("world_clock_changed", clock=self.world_clock)
+        from campaign_rpg_engine.sleep import wake_due_sleepers
+
+        wake_due_sleepers(self)
         return SessionResult(ok=True, message=f"It is now {self.world_clock.text()}.")
 
     # ------------------------------------------------------------------

@@ -97,6 +97,7 @@ def serialize_agent(
         "inactive": agent.inactive,
         "private_data": agent.private_data,
         "busy": dict(agent.busy) if agent.busy else None,
+        "asleep": dict(agent.asleep) if agent.asleep else None,
     }
     if area_id is not None:
         data["area_id"] = area_id

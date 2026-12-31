@@ -195,6 +195,21 @@ it's used, as every action did before). With 2 or more, using it makes the chara
 - `Agent.busy` holds the action in progress and is saved with the game, so undo keeps it.
 - Set it with `rounds N` on `add-action` / `create-object`, or `"rounds"` in a saved action.
 
+## Sleep and wake
+
+(Jan 1, 2027; `campaign_rpg_engine.sleep`.) `put_to_sleep(session, agent, rounds=N)` or
+`until_seconds=S` (a clock time; needs the world clock on) makes a character **inactive** until it wakes:
+no turns, no AI calls, nothing recorded, like any inactive character. A busy action stops.
+
+- It wakes by itself when a round ends after its rounds are up, or when the GM's clock change reaches its
+  time, and catches up on the area's events like any inactive character waking.
+- Others see `  - wake (asleep)` under it in passive vision and can use the `wake` verb on it (range 1,
+  walking closer first): "You wake Marco." / "Juno wakes Marco."
+- The `wake` verb is registered the first time someone falls asleep (or a save with a sleeper loads),
+  so games where nobody sleeps keep their prompt and cache unchanged.
+- `Agent.asleep` (`until_round` or `until_seconds`) is saved with the game.
+- Apps start sleep from an object action handler (Studio: `sleep`).
+
 ## Movement notes
 
 - **`move_speed`** on agents enables Chebyshev pathing toward the target tile or entity

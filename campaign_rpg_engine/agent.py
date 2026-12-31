@@ -116,6 +116,13 @@ class Agent:
     started). Saved with the game, so undo keeps it. None when not busy.
     """
 
+    asleep: dict[str, Any] | None = None
+    """
+    When a sleeping agent wakes (``campaign_rpg_engine.sleep``):
+    ``{"until_round": n}`` or ``{"until_seconds": s}``. A sleeping agent is also
+    ``inactive``. None when awake. Saved with the game.
+    """
+
     private_data: str = ""
     """
     Opaque app-owned text (health, stats, etc.).

@@ -203,6 +203,7 @@ def test_serialize_agent_public_fields():
         "inactive",
         "private_data",
         "busy",
+        "asleep",
     }
 
 

@@ -173,6 +173,10 @@ def build_passive_vision(
         )
         if listen_hints and other.id in listen_hints:
             lines.append(f"  - listen ({listen_hints[other.id]})")
+        if other.asleep:
+            from campaign_rpg_engine.sleep import WAKE_HINT
+
+            lines.append(f"  - {WAKE_HINT}")
 
     if not get_available_look_targets(agent, area):
         lines.append(PASSIVE_VISION_NO_LOOK_TARGETS)
