@@ -158,6 +158,15 @@ class AgentCompoundTurn(BaseModel):
                 )
         return data
 
+    @field_validator("reasoning", mode="before")
+    @classmethod
+    def join_reasoning_list(cls, v: Any) -> Any:
+        # A model sometimes sends its thoughts as a list of strings; join them
+        # instead of losing the turn (Dec 31 tavern, Maelis).
+        if isinstance(v, list):
+            return " ".join(str(x).strip() for x in v if x is not None and str(x).strip())
+        return v
+
     @field_validator("reasoning")
     @classmethod
     def validate_reasoning(cls, v: str) -> str:
@@ -238,3 +247,4 @@ class AgentCompoundTurn(BaseModel):
             if not self.target or not str(self.target).strip():
                 raise ValueError("ERR:INVALID_TARGET: listen requires target (who to listen to)")
         return self
+
