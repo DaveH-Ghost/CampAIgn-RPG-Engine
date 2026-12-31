@@ -89,7 +89,7 @@ class AgentCompoundTurn(BaseModel):
     )
     say: Optional[str] = Field(
         default=None,
-        description="Words for the people in to (~500 chars max); only they and listeners hear them.",
+        description="Words for the people in to (~500 chars max); to lists everyone you are talking to.",
     )
     shout: Optional[str] = Field(
         default=None,

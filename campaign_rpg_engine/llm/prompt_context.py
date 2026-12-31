@@ -229,9 +229,9 @@ Rules:
 - look: entity id with [?] in passive vision for hidden detail, or null.
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
-- say: words to the agent ids in "to" (required); only they and listeners hear. shout: everyone in the area hears. Not both.
+- say: words; "to" (required) lists every agent you're talking to. shout: whole area hears. Not both.
 - tone: up to 2 of {tones}. Hearers see it.
-- listen: action "listen" + target marked "- listen"; you hear them and what is said to them until your next turn.
+- listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
 - emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Optional target. Tagged [emote].
 - [emote]: roleplay gesture/expression — it does not move entities or change objects, but witnesses remember it and it can matter socially.
@@ -252,9 +252,9 @@ Rules:
 - look: entity id with [?] in passive vision for hidden detail, or null.
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
-- say: words to the agent ids in "to" (required); only they and listeners hear. shout: everyone in the area hears. Not both.
+- say: words; "to" (required) lists every agent you're talking to. shout: whole area hears. Not both.
 - tone: up to 2 of {tones}. Hearers see it.
-- listen: action "listen" + target marked "- listen"; you hear them and what is said to them until your next turn.
+- listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
 - emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Optional target. Tagged [emote].
 - [emote]: roleplay gesture/expression — it does not move entities or change objects, but witnesses remember it and it can matter socially.
