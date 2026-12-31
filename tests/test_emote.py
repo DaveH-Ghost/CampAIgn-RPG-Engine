@@ -310,3 +310,16 @@ def test_emote_first_word_of_object_does_not_count():
         "Grixa", "knocked on the wooden wall", "the Wooden Sign", "obj_sign_01"
     )
     assert line.endswith("at the Wooden Sign.")
+
+
+def test_first_person_in_emotes_becomes_their():
+    assert normalize_emote_verb("Rurik", "raised my goblet") == "raised their goblet"
+    assert (
+        normalize_emote_verb("Daniel", "rubbed the back of My neck, then braced myself")
+        == "rubbed the back of Their neck, then braced themself"
+    )
+    assert normalize_emote_verb("Dagna", "tapped a glass of mine") == "tapped a glass of theirs"
+    # Words that only contain "my" are left alone.
+    assert (
+        normalize_emote_verb("Ann", "found mystery in the myrtle") == "found mystery in the myrtle"
+    )

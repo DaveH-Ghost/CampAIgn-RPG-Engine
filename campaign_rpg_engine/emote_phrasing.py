@@ -26,6 +26,21 @@ def _strip_leading_actor_name(actor_name: str, text: str) -> str:
     return rest.lstrip(" ,:-\t")
 
 
+_FIRST_PERSON = re.compile(r"\b(my|mine|myself)\b", re.IGNORECASE)
+_THIRD_PERSON = {"my": "their", "mine": "theirs", "myself": "themself"}
+
+
+def _third_person(text: str) -> str:
+    """ "raised my goblet" -> "raised their goblet" (Dave, Dec 31): the line is read
+    after the actor's name. Characters have no pronouns, so "their" is used."""
+
+    def swap(m: re.Match[str]) -> str:
+        word = _THIRD_PERSON[m.group(1).lower()]
+        return word.capitalize() if m.group(1)[0].isupper() else word
+
+    return _FIRST_PERSON.sub(swap, text)
+
+
 def normalize_emote_verb(actor_name: str, verb: str) -> str:
     """
     Clean emote verb text from LLMs or players.
@@ -33,6 +48,8 @@ def normalize_emote_verb(actor_name: str, verb: str) -> str:
     - Drop leading copies of the actor's name (``Explorer nodded`` → ``nodded``).
     - Strip trailing periods (``nodded..`` → ``nodded``); ``format_emote_line``
       always adds a single final period.
+    - First person becomes third (``raised my goblet`` → ``raised their goblet``;
+      also mine/myself).
     """
     text = (verb or "").strip()
     while text.endswith("."):
@@ -48,7 +65,7 @@ def normalize_emote_verb(actor_name: str, verb: str) -> str:
                 break
             text = stripped
 
-    return text
+    return _third_person(text)
 
 
 def emote_target_phrase_neutral(area: Area, target: str) -> str:
