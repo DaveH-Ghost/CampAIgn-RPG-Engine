@@ -83,13 +83,13 @@ class AgentCompoundTurn(BaseModel):
         default=None,
         description='Object action name (interact) or past-tense emote verb (emote).',
     )
-    to: Optional[list[str]] = Field(
-        default=None,
-        description="Who the say is spoken to (agent ids or names in the area). Required with say.",
-    )
     say: Optional[str] = Field(
         default=None,
         description="Words for the people in to (~500 chars max); to lists everyone you are talking to.",
+    )
+    to: Optional[list[str]] = Field(
+        default=None,
+        description="Who the say is spoken to (agent ids or names in the area). Required with say.",
     )
     shout: Optional[str] = Field(
         default=None,

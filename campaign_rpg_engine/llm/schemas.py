@@ -92,13 +92,13 @@ class AgentCompoundTurn(BaseModel):
         default=None,
         description="Entity id to examine after moving, or null to skip look.",
     )
-    to: list[str] | None = Field(
-        default=None,
-        description="Who the say is spoken to: agent ids (or names) in the same area.",
-    )
     say: str | None = Field(
         default=None,
         description="Optional dialogue spoken to the people in ``to`` (~500 chars max).",
+    )
+    to: list[str] | None = Field(
+        default=None,
+        description="Who the say is spoken to: agent ids (or names) in the same area.",
     )
     shout: str | None = Field(
         default=None,

@@ -48,13 +48,14 @@ if TYPE_CHECKING:
 LOCKED_TURN_SCHEMA_NAME = "AgentCompoundTurnLocked"
 
 # Reasoning first so the model plans first; speech before action (with action
-# first, models wrote "action": "say" for talking turns).
+# first, models wrote "action": "say" for talking turns). Words before "to",
+# so the model fills "to" right after naming whoever it addressed.
 TURN_KEYS: tuple[str, ...] = (
     "reasoning",
     "move",
     "look",
-    "to",
     "say",
+    "to",
     "shout",
     "tone",
     "action",
@@ -101,8 +102,8 @@ def _variant(
         "reasoning": common["reasoning"],
         "move": common["move"],
         "look": common["look"],
-        "to": common["to"],
         "say": common["say"],
+        "to": common["to"],
         "shout": common["shout"],
         "tone": common["tone"],
         "action": {"type": "string", "const": action},
