@@ -814,17 +814,15 @@ def list_openrouter_endpoints(model: str | None = None, *, timeout: float = 20.0
     return rows
 
 
-def turn_cost(
-    row: dict, cache_share: float, prompt_tokens: int = 4000, completion_tokens: int = 250
-) -> float | None:
-    """Estimated USD for one turn on this provider when *cache_share* (0-1) of the
-    prompt is read from cache. A provider that doesn't cache pays full price."""
-    if row.get("input") is None or row.get("output") is None:
+def blended_input_price(row: dict, cache_share: float) -> float | None:
+    """Input price in USD per million tokens when *cache_share* (0-1) of them is
+    read from cache: OpenRouter's own per-token prices, mixed. A provider that
+    doesn't cache pays its full input price."""
+    if row.get("input") is None:
         return None
     share = max(0.0, min(1.0, float(cache_share))) if row.get("caches") else 0.0
     cache_price = row["cache_read"] if row.get("cache_read") is not None else row["input"]
-    prompt_cost = prompt_tokens * (row["input"] * (1 - share) + cache_price * share)
-    return (prompt_cost + completion_tokens * row["output"]) / 1_000_000
+    return row["input"] * (1 - share) + cache_price * share
 
 
 def build_provider_extra_body() -> dict | None:

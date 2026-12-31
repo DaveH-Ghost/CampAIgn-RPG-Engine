@@ -33,10 +33,7 @@ def test_the_answering_provider_is_remembered():
     assert client.last_llm_provider() == "InferenceNet"
 
 
-def test_turn_cost_uses_the_cache_share():
+def test_blended_input_price_uses_the_cache_share():
     row = {"input": 1.0, "output": 2.0, "cache_read": 0.1, "caches": True}
-    # 1000 prompt tokens, half cached; 100 output tokens.
-    cost = client.turn_cost(row, 0.5, prompt_tokens=1000, completion_tokens=100)
-    assert cost == pytest.approx((1000 * (0.5 + 0.05) + 100 * 2.0) / 1_000_000)
-    no_cache = {**row, "caches": False}
-    assert client.turn_cost(no_cache, 0.9, 1000, 100) == pytest.approx(1200 / 1_000_000)
+    assert client.blended_input_price(row, 0.5) == pytest.approx(0.55)
+    assert client.blended_input_price({**row, "caches": False}, 0.9) == pytest.approx(1.0)
