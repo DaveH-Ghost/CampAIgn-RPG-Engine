@@ -127,8 +127,9 @@ result = session.run_compound_turn(compound_turn, agent_id=player.id)
   reach table 1 (linked to her, not to table 2). An emote aimed at someone follows the same rule. Speech is about attention, not secrets (a whisper would be a separate
   feature). Attention is hidden from prompts and saved with the game.
 - **"everyone"** in `to` (Dec 31, replacing the old `shout` key): the whole area hears the line, worded
-  as a say ("Juno says to everyone: ..."), and nobody's attention changes. The rules say it's only for
-  something the whole room should hear. An old reply or save with `shout` is read as a say to "everyone"
+  as a say ("Juno says to everyone: ..."), and nobody's attention changes. The rules invite it for
+  addressing the whole room (a greeting to all, an announcement). Names listed with it win:
+  `["Rurik", "everyone"]` is said to Rurik. An old reply or save with `shout` is read as a say to "everyone"
   (a say sent with it wins).
 - **tone** travels with the line and every hearer sees it: `Juno says to you (teasing, sarcastic): "..."`.
   A line with no tone shows no tags.

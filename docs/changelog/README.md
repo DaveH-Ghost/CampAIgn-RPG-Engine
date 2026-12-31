@@ -8,6 +8,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ## Unreleased
 
+- **"everyone" is invited, and names win.** The say rule now reads `or "everyone" when addressing the whole room (a greeting to all, an announcement).` (was "only for something the whole room should hear", which got no use in 180 turns). In two 6-round tavern runs it gave 2 right uses, 1 borderline and 2 wrong; one wrong kind is now handled by the engine: `to` with names *and* "everyone" goes to the names.
 - **A broken action no longer loses the whole turn.** When an AI reply's only problem is its action ("drink requires target item id"), it is still asked again once with the reason; if the second reply is broken the same way, its move, look and say run, the action becomes "none", and only the character is told: `(Your drink didn't happen: drink requires target item id.)`. Manual turns (GM, player) still get the error. `AgentCompoundTurn.dropped_action` holds the reason.
 - **Reasoning sent as a list is joined** instead of losing the turn.
 - **Emotes in first person are fixed.** "my", "mine" and "myself" in emote text become "their", "theirs" and "themself" (`Rurik raised my goblet` → `Rurik raised their goblet`). About 2% of logged emotes had this slip; characters have no pronouns, so "their" is used.

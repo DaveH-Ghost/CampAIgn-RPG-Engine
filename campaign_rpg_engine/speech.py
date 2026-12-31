@@ -178,8 +178,11 @@ class SpeechLine:
 
 
 def says_to_everyone(to: Sequence[str] | None) -> bool:
-    """True when *to* names "everyone": the whole area hears (like a shout)."""
-    return any(is_everyone_target(str(name)) for name in (to or ()))
+    """True when *to* is just "everyone": the whole area hears. Names listed with
+    it win (Dave, Jan 1): ``["Rurik", "everyone"]`` is said to Rurik, since
+    naming someone means you're talking to them ("everyone" is then ignored)."""
+    names = [str(name) for name in (to or ()) if str(name).strip()]
+    return bool(names) and all(is_everyone_target(name) for name in names)
 
 
 def resolve_speech_targets(agent: Agent, area: Area, to: Sequence[str] | None) -> list[Agent]:

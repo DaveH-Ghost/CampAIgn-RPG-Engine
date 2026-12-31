@@ -485,3 +485,13 @@ def test_say_to_everyone_is_heard_by_the_whole_area_without_attention():
     # No "nobody heard you" retry note for it.
     turn = _turn(say="Hi all.", to=["Everyone"])
     assert session.speech_problem(turn, explorer) is None
+
+
+def test_names_listed_with_everyone_win():
+    # Dagna's slip (Jan 1): to ["Rurik", "everyone"] is said to Rurik only.
+    session, explorer, pip, ottilie = _scene()
+    result = session.run_compound_turn(
+        _turn(say="My heart.", to=[pip, "everyone"]), agent_id=explorer
+    )
+    assert 'You said to Pip: "My heart."' in result.message
+    assert "My heart." not in _memory(session, ottilie)
