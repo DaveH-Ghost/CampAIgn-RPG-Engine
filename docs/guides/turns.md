@@ -38,6 +38,10 @@ Legacy compact keys (`move`, `look`, `say`, etc.) are normalized on import. **`s
 
 See [Say and listen](#say-and-listen) for who hears what.
 
+**Names work as targets** (Jan 1, 2027): a `look` or `target` written as a name ("Ceramic Ball", "pip") is
+swapped for its id before the turn runs; the first match in the area wins. Carried items are matched by the
+plugin that owns them (the RPG plugin matches item names too).
+
 ---
 
 ## NPC turn (LLM)
