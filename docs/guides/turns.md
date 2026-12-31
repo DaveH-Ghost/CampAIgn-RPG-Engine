@@ -139,6 +139,9 @@ result = session.run_compound_turn(compound_turn, agent_id=player.id)
   `listen`: bookkeeping like a move, which a memory module may leave out; the heard line is on the step's
   `speech`). It only appears (in passive
   vision as `  - listen (talking to Pip)` and in the locked schema) when someone in the area is talking.
+- **A broken action** (Jan 1): an AI reply whose only problem is its action is asked again once like any
+  bad reply; if the second one is broken the same way, its move, look and say still run, the action becomes
+  `none`, and the character alone gets `(Your drink didn't happen: <reason>.)`. Manual turns still get the error.
 - **The one retry:** `session.request_compound_turn(agent_id)` returns `(prompt, response)`. When the reply
   has a say with nobody here in `to`, and no other retry happened on that turn,
   it asks once more with a short note at the bottom of the prompt (the cached system message is unchanged).

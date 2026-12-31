@@ -293,6 +293,17 @@ def execute_action_phase(
             )
         )
 
+    if turn.dropped_action:
+        # The AI's action was broken; the rest of the turn ran (Dave, Jan 1).
+        # Only the character is told (no passive result, so nobody sees it).
+        steps.append(
+            _make_step(
+                "verb",
+                turn.reasoning,
+                ActionOutcome(result=f"({turn.dropped_action}.)", passive_result=""),
+            )
+        )
+
     return steps
 
 

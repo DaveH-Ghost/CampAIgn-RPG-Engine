@@ -202,3 +202,16 @@ def test_harmless_slips_keep_the_turn():
     # A reply in the wrong shape altogether is still an error (asked again).
     with pytest.raises(ValueError):
         AgentCompoundTurn.model_validate({"turn": {"reasoning": "r"}})
+
+
+def test_a_second_broken_action_keeps_the_say(monkeypatch):
+    # Both tries break only the action: the say is kept, the action dropped
+    # with a reason (Dave, Jan 1), instead of losing the turn.
+    bad = '{"reasoning": "r", "say": "Hi.", "to": ["Pip"], "action": "listen"}'
+    _fake_sequence(monkeypatch, [(bad, "stop"), (bad, "stop")])
+    turn = get_structured_turn("the prompt", AgentCompoundTurn).parsed
+    assert (turn.say, turn.action) == ("Hi.", "none")
+    assert (
+        turn.dropped_action
+        == "Your listen didn't happen: listen requires target (who to listen to)"
+    )

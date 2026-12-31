@@ -1079,17 +1079,31 @@ def _response_format_is_wrapped(response_format: object) -> bool:
     return isinstance(inner, dict) and list(inner.get("properties", {})) == [WRAPPED_TURN_KEY]
 
 
-def _parse_structured_json(schema: type[T], content: str, *, unwrap: bool = False) -> tuple[T, str]:
+def _parse_structured_json(
+    schema: type[T], content: str, *, unwrap: bool = False, salvage: bool = False
+) -> tuple[T, str]:
     """Parse JSON into *schema*; retry once with a leading ``{`` if needed.
 
     With *unwrap*, a wrapped ``{"turn": {...}}`` reply is unwrapped first (flat
-    replies still parse). Returns ``(parsed, content_used)``. On final failure
+    replies still parse). With *salvage* (the last try at a turn), a turn whose
+    only problem is its action keeps the rest
+    (:func:`~campaign_rpg_engine.llm.schemas.salvage_turn_with_broken_action`).
+    Returns ``(parsed, content_used)``. On final failure
     raises ``LLMParseError`` with the original *content* as ``raw_response``.
     """
     candidate = unwrap_wrapped_turn(content) if unwrap else content
     try:
         return schema.model_validate_json(candidate), candidate
     except ValidationError as first_exc:
+        from campaign_rpg_engine.llm.schemas import (
+            AgentCompoundTurn,
+            salvage_turn_with_broken_action,
+        )
+
+        if salvage and schema is AgentCompoundTurn:
+            salvaged = salvage_turn_with_broken_action(candidate)
+            if salvaged is not None:
+                return salvaged, candidate  # type: ignore[return-value]
         if not _looks_like_missing_leading_brace(content):
             raise LLMParseError(
                 f"ERR:INVALID_JSON: {first_exc}",
@@ -1152,15 +1166,22 @@ def get_structured_turn(
     *retry_bad_reply* False the first bad reply's error is raised as is.
     """
 
-    def call(p: str | PromptMessages = prompt) -> LLMResponse:
-        return _structured_turn_once(p, schema, model, temperature, response_schema, max_tokens)
+    def call(p: str | PromptMessages = prompt, *, last: bool = False) -> LLMResponse:
+        return _structured_turn_once(
+            p, schema, model, temperature, response_schema, max_tokens, salvage=last
+        )
 
+    # On the last try, a turn whose only problem is its action keeps its move,
+    # look and say (Dave, Jan 1); the first try is asked again instead, so the
+    # model gets a chance to fix the action.
     if not retry_bad_reply:
-        return call()
+        return call(last=True)
     # The second ask says what was wrong with the first (at the very bottom of
     # the user message, so the cached system message is unchanged).
     return _retry_once(
-        call, "turn", lambda first: call(with_retry_note(prompt, bad_reply_note(first)))
+        call,
+        "turn",
+        lambda first: call(with_retry_note(prompt, bad_reply_note(first)), last=True),
     )
 
 
@@ -1195,10 +1216,11 @@ def _structured_turn_once(
     temperature: float = 0.7,
     response_schema: dict | None = None,
     max_tokens: int | None = None,
+    salvage: bool = False,
 ) -> LLMResponse:
     """Send prompt to LLM and parse JSON into the given Pydantic schema.
 
-    *max_tokens* caps this reply (default: :func:`get_llm_max_reply_tokens`); a
+    *salvage*: see :func:`_parse_structured_json`. *max_tokens* caps this reply (default: :func:`get_llm_max_reply_tokens`); a
     reply cut off by the cap raises ``LLMParseError`` (``ERR:REPLY_TOO_LONG``).
 
     *response_schema* is an optional JSON Schema dict to send instead of the
@@ -1234,7 +1256,7 @@ def _structured_turn_once(
 
     content = _strip_json_wrapper(content)
     parsed, content = _parse_structured_json(
-        schema, content, unwrap=_response_format_is_wrapped(response_format)
+        schema, content, unwrap=_response_format_is_wrapped(response_format), salvage=salvage
     )
 
     usage = getattr(response, "usage", None)

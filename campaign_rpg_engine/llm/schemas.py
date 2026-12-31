@@ -11,7 +11,14 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from campaign_rpg_engine.coordinates import CoordinateParseError
 from campaign_rpg_engine.llm.text_truncation import (
@@ -158,6 +165,13 @@ class AgentCompoundTurn(BaseModel):
                 )
         return data
 
+    _dropped_action: str | None = PrivateAttr(default=None)
+    """Set by :func:`salvage_turn_with_broken_action`: why the action was dropped."""
+
+    @property
+    def dropped_action(self) -> str | None:
+        return self._dropped_action
+
     @field_validator("reasoning", mode="before")
     @classmethod
     def join_reasoning_list(cls, v: Any) -> Any:
@@ -248,3 +262,46 @@ class AgentCompoundTurn(BaseModel):
                 raise ValueError("ERR:INVALID_TARGET: listen requires target (who to listen to)")
         return self
 
+
+def _action_only_errors(exc: ValidationError) -> str | None:
+    """The message when every error is an action-field error (the model-level
+    ERR:INVALID_TARGET checks), else None."""
+    messages = []
+    for err in exc.errors():
+        msg = str(err.get("msg", ""))
+        if err.get("loc") or "ERR:INVALID_TARGET" not in msg:
+            return None
+        messages.append(msg.split("ERR:INVALID_TARGET:", 1)[1].strip())
+    return "; ".join(messages) or None
+
+
+def salvage_turn_with_broken_action(content: str) -> AgentCompoundTurn | None:
+    """An AI reply whose only problem is its action keeps its move, look and say
+    (Dave, Jan 1): the action becomes "none" and the turn records why, so the
+    character is told instead of the whole turn being lost. None when the reply
+    has other problems (or none at all)."""
+    import json
+
+    try:
+        AgentCompoundTurn.model_validate_json(content)
+        return None
+    except ValidationError as exc:
+        problem = _action_only_errors(exc)
+    if problem is None:
+        return None
+    try:
+        data = json.loads(content)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    action = str(data.get("action") or "")
+    verb = str(data.get("verb") or "").strip()
+    data = {**data, "action": "none", "target": None, "verb": None}
+    try:
+        turn = AgentCompoundTurn.model_validate(data)
+    except ValidationError:
+        return None
+    what = verb if action in ("verb", "interact", "emote") and verb else action
+    turn._dropped_action = f"Your {what} didn't happen: {problem}" if what else problem
+    return turn
