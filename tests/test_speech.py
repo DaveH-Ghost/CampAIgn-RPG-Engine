@@ -357,3 +357,23 @@ def test_shout_gives_no_attention_and_attention_is_saved():
     restored = SpeechState.from_dict(session.speech.to_dict())
     assert restored.has_attention(pip, explorer)
     assert restored.round == session.speech.round
+
+
+def test_relative_mode_keeps_grid_positions_out_of_memory():
+    session, explorer, pip, ottilie = _scene()
+    session.set_coordinate_mode("relative")
+    session.run_compound_turn(_turn(say="Hi Pip.", to=[pip]), agent_id=explorer)
+    assert 'Explorer says to you: "Hi Pip."\n' in _memory(session, pip) + "\n"
+    assert "Explorer at (" not in _memory(session, pip)
+    # Full mode keeps them (and the setting survives a save).
+    session.set_coordinate_mode("full")
+    session.run_compound_turn(_turn(say="Still here.", to=[pip]), agent_id=explorer)
+    assert 'Explorer says to you: "Still here." (Explorer at (' in _memory(session, pip)
+    from campaign_rpg_engine.memory_modules.base import WitnessedEvent
+    from campaign_rpg_engine.memory_modules.serialization import (
+        deserialize_witnessed_event,
+        serialize_witnessed_event,
+    )
+
+    event = WitnessedEvent(1, "a", "A", "A waves.", (1, 2), show_position=False)
+    assert deserialize_witnessed_event(serialize_witnessed_event(event)).show_position is False

@@ -873,6 +873,15 @@ class Session:
         self.vision_units_per_tile = units_per_tile
         return None
 
+    def uses_relative_coordinates(self) -> bool:
+        """True in relative coordinate mode (directions and distances, no grid numbers)."""
+        from campaign_rpg_engine.coordinate_mode import (
+            COORDINATE_MODE_RELATIVE,
+            normalize_coordinate_mode,
+        )
+
+        return normalize_coordinate_mode(self.coordinate_mode) == COORDINATE_MODE_RELATIVE
+
     def set_coordinate_mode(self, mode: str) -> str | None:
         """Set how coordinates appear in LLM prompts (``full`` or ``relative``)."""
         from campaign_rpg_engine.coordinate_mode import (

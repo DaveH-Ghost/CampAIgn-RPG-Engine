@@ -28,6 +28,9 @@ class WitnessedEvent:
     """Turn step kind it came from ("speak", "move", "interact", ...); empty for
     area events and when unknown."""
     kind: str = ""
+    """False in relative coordinate mode: memory shows no "(Name at (x, y))" after the
+    line, since characters there never see grid numbers."""
+    show_position: bool = True
 
 
 @dataclass(frozen=True)

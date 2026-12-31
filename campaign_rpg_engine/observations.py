@@ -104,6 +104,7 @@ def broadcast_actor_turn(
     departed_from: tuple[int, int] | None = None,
     area_id: str | None = None,
     speech_state: SpeechState | None = None,
+    show_position: bool = True,
 ) -> None:
     """
     Record the actor's observable actions in each observing agent's memory module.
@@ -164,6 +165,7 @@ def broadcast_actor_turn(
                 fact=fact,
                 about=about,
                 kind=kind,
+                show_position=show_position,
             )
             observer.memory.record_observation(
                 event,
@@ -175,7 +177,12 @@ def broadcast_actor_turn(
 
 
 def broadcast_arrival(
-    area: Area, actor: Agent, *, session_turn: int, area_id: str | None = None
+    area: Area,
+    actor: Agent,
+    *,
+    session_turn: int,
+    area_id: str | None = None,
+    show_position: bool = True,
 ) -> None:
     """Tell those in *area* who can see *actor* that they just arrived."""
     actor_zones = zones_at(area, actor.position, area_id)
@@ -189,6 +196,7 @@ def broadcast_arrival(
                 actor_name=actor.name,
                 text=f"{actor.name} arrives.",
                 actor_position=actor.position,
+                show_position=show_position,
             ),
             observer_id=observer.id,
             zones=zones_at(area, observer.position, area_id),

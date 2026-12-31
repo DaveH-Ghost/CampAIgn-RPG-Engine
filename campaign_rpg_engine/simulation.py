@@ -396,6 +396,8 @@ def commit_turn_record(
     from campaign_rpg_engine.observations import broadcast_actor_turn, broadcast_arrival
 
     departure = session.pop_departure(agent.id) if session is not None else None
+    # Relative coordinate mode: no grid positions in what others remember.
+    show_position = session is None or not session.uses_relative_coordinates()
     if commit_area is not area:
         # They left during the turn (door, trap): the room they left saw the
         # turn; the room they reached sees them arrive.
@@ -407,8 +409,15 @@ def commit_turn_record(
             departed_from=departure[1] if departure else agent.position,
             area_id=departure[0] if departure else area_id_of(session.areas, area),
             speech_state=session.speech,
+            show_position=show_position,
         )
-        broadcast_arrival(commit_area, agent, session_turn=witness_session, area_id=commit_area_id)
+        broadcast_arrival(
+            commit_area,
+            agent,
+            session_turn=witness_session,
+            area_id=commit_area_id,
+            show_position=show_position,
+        )
     else:
         broadcast_actor_turn(
             commit_area,
@@ -417,6 +426,7 @@ def commit_turn_record(
             steps=record.steps,
             area_id=commit_area_id,
             speech_state=session.speech if session is not None else None,
+            show_position=show_position,
         )
 
     agent.last_action = record.steps[-1].kind if record.steps else None

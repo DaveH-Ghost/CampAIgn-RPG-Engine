@@ -76,6 +76,8 @@ def serialize_witnessed_event(event: WitnessedEvent) -> dict[str, Any]:
         data["about"] = list(event.about)
     if event.kind:
         data["kind"] = event.kind
+    if not event.show_position:
+        data["show_position"] = False
     return data
 
 
@@ -90,6 +92,7 @@ def deserialize_witnessed_event(data: dict[str, Any]) -> WitnessedEvent:
         fact=bool(data.get("fact", False)),
         about=tuple(str(item) for item in data.get("about") or ()),
         kind=str(data.get("kind") or ""),
+        show_position=bool(data.get("show_position", True)),
     )
 
 

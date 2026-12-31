@@ -79,7 +79,7 @@ def format_witnessed_events(events: list[WitnessedEvent], heading: str) -> list[
         return []
     lines = [heading]
     for event in events:
-        if event.actor_id == AREA_EVENT_ACTOR_ID:
+        if event.actor_id == AREA_EVENT_ACTOR_ID or not event.show_position:
             lines.append(f"  - {event.text}")
         else:
             position = str(event.actor_position)
