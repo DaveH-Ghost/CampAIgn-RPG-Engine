@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from campaign_rpg_engine.memory import Memory
 
@@ -106,6 +107,13 @@ class Agent:
     On waking, area events from later turns are caught up. ``None`` while
     active, or when the agent started inactive (catch up on all of the area's
     recent events).
+    """
+
+    busy: dict[str, Any] | None = None
+    """
+    A timed action in progress (``campaign_rpg_engine.busy``): ``object_id``,
+    ``action``, ``rounds`` (total) and ``done`` (rounds done, counting the turn it
+    started). Saved with the game, so undo keeps it. None when not busy.
     """
 
     private_data: str = ""

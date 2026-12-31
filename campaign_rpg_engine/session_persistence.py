@@ -116,6 +116,7 @@ def deserialize_object_action(name: str, data: dict[str, Any]) -> ObjectAction:
         trigger_exceptions=list(data.get("trigger_exceptions", [])),
         enabled=bool(data.get("enabled", True)),
         fact=bool(data.get("fact", False)),
+        rounds=max(1, int(data.get("rounds", 1) or 1)),
     )
 
 
@@ -206,6 +207,7 @@ def serialize_agent_for_save(agent: Agent, *, area_id: str) -> dict[str, Any]:
         "inactive": agent.inactive,
         "inactive_since_turn": agent.inactive_since_turn,
         "private_data": agent.private_data,
+        "busy": dict(agent.busy) if agent.busy else None,
         "area_id": area_id,
         "memory": {
             "looked_at": sorted(agent.memory.looked_at),
@@ -246,6 +248,7 @@ def deserialize_agent(data: dict[str, Any]) -> Agent:
         inactive=bool(data.get("inactive", False)),
         inactive_since_turn=_optional_int(data.get("inactive_since_turn")),
         private_data=data.get("private_data", ""),
+        busy=dict(data["busy"]) if isinstance(data.get("busy"), dict) else None,
     )
 
 

@@ -169,6 +169,9 @@ def build_current_situation(
         from campaign_rpg_engine.world_clock import world_clock_situation_line
 
         lines.extend(_as_lines(world_clock_situation_line(session, agent, area)))
+    from campaign_rpg_engine.busy import busy_situation_line
+
+    lines.extend(_as_lines(busy_situation_line(session, agent, area)))
     lines.extend(_as_lines(shut_in_line(agent, area)))
     if session is not None:
         for name in sorted(_PROVIDERS):

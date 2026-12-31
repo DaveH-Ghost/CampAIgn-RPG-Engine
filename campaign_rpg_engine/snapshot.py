@@ -41,6 +41,8 @@ def serialize_object_action(action: ObjectAction) -> dict[str, Any]:
     }
     if action.fact:
         data["fact"] = True
+    if action.rounds > 1:
+        data["rounds"] = action.rounds
     if action.kind == "trigger":
         data["halt_movement"] = action.halt_movement
         data["delete_after_trigger"] = action.delete_after_trigger
@@ -94,6 +96,7 @@ def serialize_agent(
         "is_player": agent.is_player,
         "inactive": agent.inactive,
         "private_data": agent.private_data,
+        "busy": dict(agent.busy) if agent.busy else None,
     }
     if area_id is not None:
         data["area_id"] = area_id

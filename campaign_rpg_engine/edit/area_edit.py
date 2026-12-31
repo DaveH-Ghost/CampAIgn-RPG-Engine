@@ -147,6 +147,7 @@ _HANDLER_PARAM_EXCLUDED_FIELDS = frozenset(
         "trigger-exception",
         "enabled",
         "fact",
+        "rounds",
     }
 )
 
@@ -241,6 +242,15 @@ def parse_object_action_fields(
         if "trigger-exception" in fields:
             trigger_exceptions = parse_movement_exceptions(fields["trigger-exception"])
 
+    rounds = 1
+    if "rounds" in fields:
+        try:
+            rounds = int(fields["rounds"])
+        except ValueError:
+            return None, f"rounds must be a whole number (got {fields['rounds']!r})."
+        if rounds < 1:
+            return None, "rounds must be 1 or more (1 = happens on the turn it's used)."
+
     handler_id, handler_params, err = parse_handler_from_fields(fields)
     if err:
         return None, err
@@ -258,6 +268,7 @@ def parse_object_action_fields(
         trigger_exceptions=trigger_exceptions,
         enabled=enabled,
         fact=fact,
+        rounds=rounds,
     )
     return {name: action}, None
 
@@ -308,6 +319,7 @@ def create_object_from_args(area: Area, arg: str) -> tuple[Object | None, str]:
             "trigger-exception",
             "enabled",
             "fact",
+            "rounds",
         },
         allow_extra=True,
     )
@@ -344,6 +356,7 @@ def _edit_object_add_action(obj: Object, tokens: list[str]) -> str:
             "trigger-exception",
             "enabled",
             "fact",
+            "rounds",
         },
         allow_extra=True,
     )

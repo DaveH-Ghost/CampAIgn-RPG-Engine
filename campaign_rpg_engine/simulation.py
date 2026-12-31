@@ -148,6 +148,58 @@ def execute_nav_phase(
     ]
 
 
+def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn):
+    """A busy character's turn (``campaign_rpg_engine.busy``): moving or another
+    action stops the action in progress; otherwise it counts one more round and,
+    on the last one, the action runs for real. Returns the steps that go before
+    this turn's action and a function giving the steps that go after it."""
+    from campaign_rpg_engine.busy import busy_label, stops_busy
+
+    busy = agent.busy
+
+    def nothing(_session, _source_area_id) -> list[TurnStep]:
+        return []
+
+    if not busy:
+        return [], nothing
+    label = busy_label(agent, area)
+    if stops_busy(turn):
+        agent.busy = None
+        stopped = ActionOutcome(result=f"(You stopped: {label}; it isn't done.)", passive_result="")
+        return [_make_step("verb", turn.reasoning, stopped)], nothing
+    done = int(busy.get("done", 1)) + 1
+    rounds = int(busy.get("rounds", 1))
+    if done < rounds:
+        agent.busy = {**busy, "done": done}
+        going = ActionOutcome(
+            result=f"You keep at it: {label} ({done} of {rounds} rounds).", passive_result=""
+        )
+        return [], lambda _s, _a: [_make_step("verb", turn.reasoning, going)]
+
+    def finish(session, source_area_id) -> list[TurnStep]:
+        agent.busy = None
+        phases = do_interact_phases(
+            agent,
+            area,
+            str(busy.get("object_id", "")),
+            str(busy.get("action", "")),
+            session=session,
+            source_area_id=source_area_id,
+            finish_busy=True,
+        )
+        return [
+            _make_step(
+                "interact",
+                turn.reasoning,
+                phases.outcome,
+                target=str(busy.get("object_id", "")),
+                content=str(busy.get("action", "")),
+            )
+        ]
+
+    return [], finish
+
+
 def execute_action_phase(
     agent: Agent,
     area: Area,
@@ -500,6 +552,7 @@ def run_compound_turn(
             trigger_fired = set()
         add_trigger_results(nav_steps)
 
+        busy_before, busy_after = _busy_phase(agent, area, turn)
         action_steps = execute_action_phase(
             agent,
             area,
@@ -508,6 +561,7 @@ def run_compound_turn(
             source_area_id=source_area_id,
             trigger_fired=trigger_fired,
         )
+        action_steps = busy_before + action_steps + busy_after(session, source_area_id)
         add_trigger_results(action_steps)
 
         record = finalize_turn_record(turn, nav_steps, action_steps, turn_number)

@@ -202,6 +202,7 @@ def test_serialize_agent_public_fields():
         "is_player",
         "inactive",
         "private_data",
+        "busy",
     }
 
 

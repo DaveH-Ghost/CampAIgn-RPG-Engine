@@ -45,6 +45,14 @@ class ObjectAction:
     enabled: bool = True
     """When False, the action is hidden from vision and cannot be used or fire."""
 
+    rounds: int = 1
+    """
+    How many rounds an ``interact`` takes (Dave, Jan 1 2027). 1 = happens on the
+    turn it's used (every action before timed actions). 2+ = the actor is busy
+    for the following turns and the result lands at the end of the last round;
+    moving or another action stops it (``campaign_rpg_engine.busy``).
+    """
+
     fact: bool = False
     """
     The passive line is an engine fact (e.g. "Bran unlocks the cage door").

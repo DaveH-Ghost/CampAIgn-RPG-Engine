@@ -175,6 +175,26 @@ It is **off by default**, so existing games keep their prompts unchanged.
 
 ---
 
+## Actions that take time
+
+(Jan 1, 2027; `campaign_rpg_engine.busy`.) An object action has `rounds` (default 1: happens on the turn
+it's used, as every action did before). With 2 or more, using it makes the character **busy**:
+
+- The turn it starts is round 1: "You start to make latte (Espresso Machine); it takes 3 rounds, about
+  15 minutes." Others see "Juno starts to make latte (Espresso Machine)." The action's own result
+  doesn't happen yet.
+- Each of the character's later turns is one more round ("You keep at it: ... (2 of 3 rounds).").
+  Each character acts once per round, so its own turns match the world clock.
+- The busy character still gets a full turn every round. Saying, looking, emoting and listening keep
+  the action going; **moving, interacting or using a verb stops it** ("(You stopped: ...; it isn't
+  done.)"), and nothing happens.
+- At the end of the last round the action runs for real: its handler, result and passive text, like a
+  1-round action. Checks inside the handler (skills, items) happen then.
+- Current situation shows "You're busy: make latte (Espresso Machine), 2 more rounds to finish. ..." and
+  passive vision lists the action as `make_latte (range 1, 3 rounds)`.
+- `Agent.busy` holds the action in progress and is saved with the game, so undo keeps it.
+- Set it with `rounds N` on `add-action` / `create-object`, or `"rounds"` in a saved action.
+
 ## Movement notes
 
 - **`move_speed`** on agents enables Chebyshev pathing toward the target tile or entity

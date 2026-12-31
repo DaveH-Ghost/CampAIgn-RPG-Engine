@@ -400,8 +400,13 @@ def interact_phases(
     session: Session | None = None,
     source_area_id: str | None = None,
     trigger_fired=None,
+    finish_busy: bool = False,
 ) -> InteractPhaseResult:
-    """Run interact with separate path-move and action outcomes for compound turns."""
+    """Run interact with separate path-move and action outcomes for compound turns.
+
+    An action with ``rounds`` > 1 starts a busy action instead of running
+    (``campaign_rpg_engine.busy``); *finish_busy* runs it for real at the end of
+    its last round."""
 
     checked = validate_interact_request(agent, area, target_id, action_name)
     if isinstance(checked, ActionOutcome):
@@ -429,6 +434,22 @@ def interact_phases(
 
     if path_err is not None:
         return InteractPhaseResult(path_move=path_move, outcome=path_err)
+
+    if action.rounds > 1 and not finish_busy and _in_range(agent, obj, action):
+        from campaign_rpg_engine.busy import action_words, duration_text, start_busy
+
+        start_busy(agent, obj.id, action_name, action.rounds)
+        words = action_words(action_name)
+        return InteractPhaseResult(
+            path_move=path_move,
+            outcome=ActionOutcome(
+                result=(
+                    f"You start to {words} ({obj.name}); it takes "
+                    f"{duration_text(action.rounds, session)}."
+                ),
+                passive_result=f"{agent.name} starts to {words} ({obj.name}).",
+            ),
+        )
 
     return InteractPhaseResult(
         path_move=path_move,
