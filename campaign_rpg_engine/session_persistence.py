@@ -289,6 +289,7 @@ def build_save_snapshot(session: object) -> dict[str, Any]:
         "vision_units": session.vision_units,
         "vision_units_per_tile": session.vision_units_per_tile,
         "coordinate_mode": session.coordinate_mode,
+        "reasoning_field": session.reasoning_field,
         "lorebook_char_budget": session.lorebook_char_budget,
         "lorebook_scan_config": session.lorebook_scan_config.to_dict(),
         "lorebooks": [book.to_dict() for book in session.list_lorebooks()],
@@ -375,6 +376,7 @@ def load_session_from_snapshot(data: dict[str, Any]):
     session.coordinate_mode = normalize_coordinate_mode(
         data.get("coordinate_mode", LEGACY_COORDINATE_MODE)
     )
+    session.reasoning_field = bool(data.get("reasoning_field", True))
     session.lorebook_char_budget = int(
         data.get("lorebook_char_budget", session.lorebook_char_budget)
     )

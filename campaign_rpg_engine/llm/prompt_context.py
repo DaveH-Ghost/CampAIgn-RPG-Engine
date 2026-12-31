@@ -322,12 +322,18 @@ def _look_and_interact_block(agent: Agent, area: Area) -> str:
     return look_and_interact_block(agent, area)
 
 
+REASONING_TEMPLATE_LINE = '  "reasoning": "private thoughts (~400 chars max)",\n'
+
+
+def without_reasoning_field(text: str) -> str:
+    """*text* with the reply template's reasoning line removed (reasoning field off)."""
+    return text.replace(REASONING_TEMPLATE_LINE, "")
+
+
 def compound_output_format() -> str:
     return (
         "JSON only (no markdown):\n"
-        "{\n"
-        '  "reasoning": "private thoughts (~400 chars max)",\n'
-        '  "move": "x,y" | "obj_* | agent_*" | null,\n'
+        "{\n" + REASONING_TEMPLATE_LINE + '  "move": "x,y" | "obj_* | agent_*" | null,\n'
         '  "look": "obj_* | agent_*" | null,\n'
         '  "say": "~500 chars max" | null,\n'
         '  "to": ["agent_*", ...] | null,\n'
@@ -343,9 +349,7 @@ def compound_output_format() -> str:
 def compound_output_format_relative() -> str:
     return (
         "JSON only (no markdown):\n"
-        "{\n"
-        '  "reasoning": "private thoughts (~400 chars max)",\n'
-        '  "move": "obj_* | agent_*" | null,\n'
+        "{\n" + REASONING_TEMPLATE_LINE + '  "move": "obj_* | agent_*" | null,\n'
         '  "look": "obj_* | agent_*" | null,\n'
         '  "say": "~500 chars max" | null,\n'
         '  "to": ["agent_*", ...] | null,\n'

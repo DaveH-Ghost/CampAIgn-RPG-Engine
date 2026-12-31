@@ -118,6 +118,16 @@ def _variant(
     }
 
 
+def without_reasoning_key(schema: dict[str, Any]) -> dict[str, Any]:
+    """*schema* with ``reasoning`` dropped from every variant (reasoning field off)."""
+    variants = []
+    for variant in schema.get("anyOf", []):
+        props = {k: v for k, v in variant.get("properties", {}).items() if k != "reasoning"}
+        required = [k for k in variant.get("required", []) if k != "reasoning"]
+        variants.append({**variant, "properties": props, "required": required})
+    return {**schema, "anyOf": variants}
+
+
 def available_turn_verbs() -> list[str]:
     """Turn verbs the ``verb`` action may use right now (empty: no ``verb`` action).
 

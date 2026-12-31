@@ -155,6 +155,9 @@ class Session:
         self.vision_units: str = DEFAULT_VISION_UNITS
         self.vision_units_per_tile: int | None = DEFAULT_VISION_UNITS_PER_TILE
         self.coordinate_mode: str = DEFAULT_COORDINATE_MODE
+        # The reply's "reasoning" key (private thoughts, also kept in memory).
+        # Off: the reply template and JSON schema leave it out.
+        self.reasoning_field: bool = True
         from campaign_rpg_engine.lorebook.models import DEFAULT_LOREBOOK_CHAR_BUDGET, Lorebook
 
         self._lorebooks: dict[str, Lorebook] = {}
@@ -707,6 +710,18 @@ class Session:
     def _build_prompt_messages(self, agent: Agent, area: Area):
         ctx = build_prompt_context(agent, area)
         self._note_lore_titles(agent, area, ctx)
+        messages = self._profile_prompt_messages(ctx, agent, area)
+        if self.reasoning_field:
+            return messages
+        from campaign_rpg_engine.llm.prompt_context import without_reasoning_field
+        from campaign_rpg_engine.llm.prompt_messages import PromptMessages
+
+        return PromptMessages(
+            system=without_reasoning_field(messages.system),
+            user=without_reasoning_field(messages.user),
+        )
+
+    def _profile_prompt_messages(self, ctx, agent: Agent, area: Area):
         return self.profile.build_prompt_messages(
             ctx,
             include_examples=self.include_examples,
@@ -797,12 +812,16 @@ class Session:
         return self._build_turn_response_schema(agent, area)
 
     def _build_turn_response_schema(self, agent: Agent, area: Area) -> dict | None:
-        from campaign_rpg_engine.llm.turn_schema import build_locked_turn_schema
+        from campaign_rpg_engine.llm.turn_schema import (
+            build_locked_turn_schema,
+            without_reasoning_key,
+        )
 
         try:
-            return build_locked_turn_schema(
+            schema = build_locked_turn_schema(
                 agent, area, listenable_ids=self.speech.listenable_ids(agent, area)
             )
+            return schema if self.reasoning_field else without_reasoning_key(schema)
         except Exception:  # noqa: BLE001 - fall back to the static schema
             import logging
 
