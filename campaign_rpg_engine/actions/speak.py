@@ -22,7 +22,7 @@ from campaign_rpg_engine.speech import (
 )
 
 SAY_NO_TARGET_RESULT = (
-    "Nobody heard you: say needs someone here to talk to (to); use shout to speak to everyone here."
+    'Nobody heard you: say needs someone here to talk to (to), or "everyone" for the whole room.'
 )
 
 

@@ -11,7 +11,6 @@ from campaign_rpg_engine.llm.types import LLMResponse
 from campaign_rpg_engine.session import Session
 from campaign_rpg_engine.session_persistence import load_session_from_snapshot
 from campaign_rpg_engine.speech import (
-    SAY_AND_SHOUT_NOTE,
     SAY_NEEDS_TARGET_NOTE,
     SpeechLine,
     SpeechState,
@@ -97,13 +96,14 @@ def test_say_with_nobody_here_is_not_heard():
     assert explorer not in session.speech.talking
 
 
-def test_shout_is_heard_by_everyone_with_tags():
+def test_old_shout_key_becomes_a_say_to_everyone_with_tags():
+    # "shout" left the reply format (Dec 31); old replies and saves still work.
     session, explorer, pip, ottilie = _scene()
     result = session.run_compound_turn(_turn(shout="Fire!", tone=["worried"]), agent_id=explorer)
-    assert 'You shouted (worried): "Fire!"' in result.message
+    assert 'You said to everyone (worried): "Fire!"' in result.message
     for other in (pip, ottilie):
-        assert 'Explorer shouts (worried): "Fire!"' in _memory(session, other)
-    # A shout is not "talking" (nothing to listen in on).
+        assert 'Explorer says to everyone (worried): "Fire!"' in _memory(session, other)
+    # Like the old shout, it's not "talking" (nothing to listen in on).
     assert explorer not in session.speech.talking
 
 
@@ -112,7 +112,7 @@ def test_say_and_shout_together_keeps_the_say():
     result = session.run_compound_turn(
         _turn(say="Psst.", to=[pip], shout="HEY!"), agent_id=explorer
     )
-    assert "the shout was dropped" in result.message
+    assert "HEY!" not in result.message
     assert "HEY!" not in _memory(session, ottilie)
     assert 'Explorer says to you: "Psst."' in _memory(session, pip)
 
@@ -275,15 +275,6 @@ def test_say_without_to_is_asked_once_more_with_a_note_at_the_bottom(monkeypatch
         20,
         220,
     )
-
-
-def test_say_and_shout_get_their_own_note(monkeypatch):
-    session, explorer, pip, _ = _scene()
-    prompts = _fake_llm(
-        monkeypatch, [_turn(say="a", to=[pip], shout="b"), _turn(say="a", to=[pip])]
-    )
-    session.request_compound_turn(explorer)
-    assert prompts[1].endswith(SAY_AND_SHOUT_NOTE)
 
 
 def test_request_uses_the_ask_function_it_is_given():

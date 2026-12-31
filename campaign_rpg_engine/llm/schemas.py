@@ -102,7 +102,7 @@ class AgentCompoundTurn(BaseModel):
     )
     shout: str | None = Field(
         default=None,
-        description="Optional dialogue everyone in the area hears (~500 chars max).",
+        description='Old key, still read: becomes a say to "everyone" (whole area hears).',
     )
     tone: list[str] | None = Field(
         default=None,
@@ -137,6 +137,14 @@ class AgentCompoundTurn(BaseModel):
             # The field stays required in the JSON schema sent to the model.
             if data.get("reasoning") is None:
                 data = {**data, "reasoning": ""}
+            # "shout" was replaced by a say to "everyone" (Dave, Dec 31). An old
+            # reply, save or manual turn with shout becomes that; a say sent with
+            # it wins (one speech per turn).
+            shout = data.get("shout")
+            if isinstance(shout, str) and shout.strip():
+                if not str(data.get("say") or "").strip():
+                    data = {**data, "say": shout, "to": ["everyone"]}
+                data = {**data, "shout": None}
             # Harmless slips don't cost the turn: a missing action is "none", and
             # "none" ignores a leftover target or verb (the say and move still run).
             if data.get("action") in (None, "") and looks_like_turn:

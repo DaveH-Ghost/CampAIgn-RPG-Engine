@@ -200,7 +200,7 @@ def test_multi_agent_witness_ingested_into_observer_memory():
     )
 
     memory_text = explorer.memory.render_prompt_block(explorer, area)
-    assert 'Goblin shouts: "Hi back."' in memory_text
+    assert 'Goblin says to everyone: "Hi back."' in memory_text
     assert "After turn 1, you observed:" in memory_text
 
 
@@ -215,7 +215,7 @@ def test_actor_does_not_witness_own_action():
     )
     memory_text = agent.memory.render_prompt_block(agent, area)
     assert "After turn" not in memory_text
-    assert 'Explorer shouts: "Alone."' not in memory_text.split("Turn 1:")[0]
+    assert 'Explorer says to everyone: "Alone."' not in memory_text.split("Turn 1:")[0]
 
 
 def test_turn_count_uses_total_not_window_size():

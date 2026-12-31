@@ -98,7 +98,7 @@ def test_compound_speak_records_text():
         turn_number=1,
     )
 
-    assert f'You shouted: "{spoken}"' in record.result
+    assert f'You said to everyone: "{spoken}"' in record.result
     assert agent.position == (1, 1)
 
 

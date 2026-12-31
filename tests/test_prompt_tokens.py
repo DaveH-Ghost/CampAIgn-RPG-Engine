@@ -22,4 +22,5 @@ def test_compound_rules_section_budget():
     ctx = build_prompt_context(agent, session.get_area_for_agent(agent))
     rules_tokens = estimate_prompt_tokens(ctx.compound_rules)
     # 350 before say/shout/tone/listen (2.0 dev) added about 110.
-    assert rules_tokens <= 470, f"compound_rules est. {rules_tokens} tokens (max 470)"
+    # Dec 31: shout left, "everyone" joined the say line and emotes say who sees them.
+    assert rules_tokens <= 480, f"compound_rules est. {rules_tokens} tokens (max 480)"

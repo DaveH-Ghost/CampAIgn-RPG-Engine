@@ -11,10 +11,10 @@ This file is a readable design reference for documentation and review.
 Validators here are simplified; runtime adds move-target parsing, truncation,
 and legacy key normalization.
 
-One compound turn per agent: optional move → optional look → optional say or shout →
+One compound turn per agent: optional move → optional look → optional say →
 turn-ending action (interact | emote | verb | listen | none).
 
-Last synced: 2026-12-30 (say / shout / listen)
+Last synced: 2026-12-31 (shout replaced by "everyone" in to)
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ class AgentCompoundTurn(BaseModel):
     )
     shout: Optional[str] = Field(
         default=None,
-        description="Words everyone in the area hears (~500 chars max). Not together with say.",
+        description='Old key, still read: becomes a say to "everyone" (the whole area hears).',
     )
     tone: Optional[list[str]] = Field(
         default=None,

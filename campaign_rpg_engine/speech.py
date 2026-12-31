@@ -59,7 +59,7 @@ TALKING_WITNESS_KIND = "talking"
 
 SAY_NEEDS_TARGET_NOTE = (
     'Your "say" had no "to" (who you are talking to, from the people here). '
-    'Add "to", or use "shout" to speak to everyone here.'
+    'Add "to" ("everyone" if the whole room should hear).'
 )
 SAY_AND_SHOUT_NOTE = 'Your reply had both "say" and "shout"; use only one of them per turn.'
 

@@ -229,7 +229,7 @@ Rules:
 - look: entity id with [?] in passive vision for hidden detail, or null.
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
-- say: words; "to" (required) lists every agent you're talking to. shout: whole area hears. Not both.
+- say: words; "to" (required) lists every agent you're talking to, or "everyone" only for something the whole room should hear.
 - tone: up to 2 of {tones}. Hearers see it.
 - listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
@@ -252,7 +252,7 @@ Rules:
 - look: entity id with [?] in passive vision for hidden detail, or null.
 - Hidden detail: [?]; stale examined: [?] [changed].
 - Object actions marked [far] are out of reach this turn — prefer move toward that object so you can speak/emote while approaching; interact still walks closer but may not finish.
-- say: words; "to" (required) lists every agent you're talking to. shout: whole area hears. Not both.
+- say: words; "to" (required) lists every agent you're talking to, or "everyone" only for something the whole room should hear.
 - tone: up to 2 of {tones}. Hearers see it.
 - listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
@@ -337,7 +337,6 @@ def compound_output_format() -> str:
         '  "look": "obj_* | agent_*" | null,\n'
         '  "say": "~500 chars max" | null,\n'
         '  "to": ["agent_*", ...] | null,\n'
-        '  "shout": "~500 chars max" | null,\n'
         '  "tone": [...] | null,\n'
         '  "action": "interact" | "emote" | "verb" | "listen" | "none",\n'
         '  "target": "obj_* | agent_* | short aimed-at text | null",\n'
@@ -353,7 +352,6 @@ def compound_output_format_relative() -> str:
         '  "look": "obj_* | agent_*" | null,\n'
         '  "say": "~500 chars max" | null,\n'
         '  "to": ["agent_*", ...] | null,\n'
-        '  "shout": "~500 chars max" | null,\n'
         '  "tone": [...] | null,\n'
         '  "action": "interact" | "emote" | "verb" | "listen" | "none",\n'
         '  "target": "obj_* | agent_* | short aimed-at text | null",\n'

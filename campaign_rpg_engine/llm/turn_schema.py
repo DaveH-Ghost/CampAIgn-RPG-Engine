@@ -19,12 +19,12 @@ only allows valid ``target -> verb`` pairs for ``interact``:
   - ``verb`` action: ``enum`` of the turn-verb registry the validator looks up;
 * escape hatches stay available every turn: ``emote`` (free verb, free-text or
   null target, which the engine accepts), ``verb`` (when any verbs are
-  registered), and ``none``; ``move``, ``say`` and ``shout`` are free strings or null;
-* speech: ``to`` is a list of the other agents in the area (or null),
+  registered), and ``none``; ``move`` and ``say`` are free strings or null;
+* speech: ``to`` is a list of the other agents in the area plus "everyone" (or null),
   ``tone`` a list of tone words; the
   ``listen`` action exists only when someone in the area is talking, and its
   target is one of them (``SpeechState.listenable_ids``, what ``listen`` accepts).
-  "say needs to" and "say or shout" are not expressed here: the engine asks
+  "say needs to" is not expressed here: the engine asks
   once more instead (``Session.request_compound_turn``).
 
 The schema keeps to widely supported JSON Schema features: ``type``, ``enum``,
@@ -56,7 +56,6 @@ TURN_KEYS: tuple[str, ...] = (
     "look",
     "say",
     "to",
-    "shout",
     "tone",
     "action",
     "target",
@@ -104,7 +103,6 @@ def _variant(
         "look": common["look"],
         "say": common["say"],
         "to": common["to"],
-        "shout": common["shout"],
         "tone": common["tone"],
         "action": {"type": "string", "const": action},
         "target": target,
@@ -164,7 +162,6 @@ def build_locked_turn_schema(
         "move": _nullable(dict(_STRING)),
         "look": _ids_or_null(visible_ids),
         "say": _nullable(dict(_STRING)),
-        "shout": _nullable(dict(_STRING)),
         "to": _nullable(
             {"type": "array", "items": {"type": "string", "enum": [*other_ids, "everyone"]}}
         )

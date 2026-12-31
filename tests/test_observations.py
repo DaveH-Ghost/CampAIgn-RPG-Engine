@@ -68,7 +68,7 @@ def test_speak_and_emote_both_witnessed():
     )
 
     memory_text = goblin.memory.render_prompt_block(goblin, area)
-    assert 'Explorer shouts: "Hello there!"' in memory_text
+    assert 'Explorer says to everyone: "Hello there!"' in memory_text
     assert "[emote] Explorer smiled at you." in memory_text
 
 
@@ -120,7 +120,7 @@ def test_look_not_witnessed_when_also_speaking():
     )
 
     memory_text = explorer.memory.render_prompt_block(explorer, area)
-    assert 'Goblin shouts: "Hi."' in memory_text
+    assert 'Goblin says to everyone: "Hi."' in memory_text
     assert "Goblin examines" not in memory_text
 
 

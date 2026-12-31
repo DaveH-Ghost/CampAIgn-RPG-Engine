@@ -79,7 +79,6 @@ def turn_dict(**fields) -> dict:
         "verb": None,
         "to": None,
         "say": None,
-        "shout": None,
         "tone": None,
     }
     base.update(fields)
