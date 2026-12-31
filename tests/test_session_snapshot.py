@@ -86,7 +86,11 @@ def test_snapshot_passive_vision_for_active_agent():
     snap = session.snapshot()
     assert "passive_vision" in snap
     assert "Ceramic Ball (obj_ball_01)" in snap["passive_vision"]
-    assert "You are at (1, 1)." in snap["passive_vision"]
+    # New sessions are relative: bearings and distances, the same as the prompt.
+    assert "You are at" not in snap["passive_vision"]
+    assert "of you" in snap["passive_vision"]
+    session.set_coordinate_mode("full")
+    assert "You are at (1, 1)." in session.snapshot()["passive_vision"]
 
 
 def test_snapshot_no_passive_vision_when_disabled():
@@ -139,6 +143,7 @@ def test_snapshot_active_agent_after_switch():
         personality="Grumpy.",
     )
     session.set_active_agent("Goblin")
+    session.set_coordinate_mode("full")
     snap = session.snapshot()
     assert snap["active_agent_id"] == session.get_agent("Goblin").id
     assert "passive_vision" in snap

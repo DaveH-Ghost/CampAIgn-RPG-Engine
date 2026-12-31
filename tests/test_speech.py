@@ -377,3 +377,13 @@ def test_relative_mode_keeps_grid_positions_out_of_memory():
 
     event = WitnessedEvent(1, "a", "A", "A waves.", (1, 2), show_position=False)
     assert deserialize_witnessed_event(serialize_witnessed_event(event)).show_position is False
+
+
+def test_vision_shown_to_people_follows_the_coordinate_mode():
+    session, explorer, _pip, _ottilie = _scene()
+    session.set_coordinate_mode("relative")
+    vision = session.passive_vision_for(explorer)
+    assert "You are at" not in vision and "of you" in vision
+    assert session.snapshot()["passive_vision"] == vision
+    session.set_coordinate_mode("full")
+    assert session.passive_vision_for(explorer).startswith("You are at (")

@@ -188,11 +188,8 @@ def build_session_snapshot(
     }
 
     if include_passive_vision and session.active_agent_id:
-        agent = session.get_active_agent()
-        area = session.get_area_for_agent(agent)
-        snap["passive_vision"] = build_passive_vision(
-            agent, area, listen_hints=session.speech.listen_hints_for(agent, area)
-        )
+        # Same text the agent's prompt shows (coordinate mode applied).
+        snap["passive_vision"] = session.passive_vision_for(session.active_agent_id)
 
     if include_private:
         snap["extensions"] = dict(session.extensions)

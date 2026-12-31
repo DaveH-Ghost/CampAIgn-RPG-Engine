@@ -723,6 +723,36 @@ class Session:
             passive_vision=ctx.passive_vision,
         )
 
+    def passive_vision_for(self, name_or_id: str | None = None) -> str:
+        """The passive vision text an agent's prompt shows: the session's coordinate
+        mode, units and passive-vision slot settings applied (so relative mode shows
+        bearings and distances, not grid numbers). For UIs that show vision to people."""
+        from campaign_rpg_engine.llm.prompt_context import (
+            build_prompt_context,
+            render_passive_vision_slot,
+        )
+
+        agent = self._resolve_agent_or_active(name_or_id)
+        area = self.get_area_for_agent(agent)
+        options = next(
+            (
+                block.options
+                for block in self.get_prompt_blocks()
+                if block.type == "slot" and block.name == "passive_vision"
+            ),
+            None,
+        )
+        return render_passive_vision_slot(
+            build_prompt_context(agent, area),
+            options,
+            agent=agent,
+            area=area,
+            vision_units=self.vision_units,
+            units_per_tile=self.vision_units_per_tile,
+            coordinate_mode=self.coordinate_mode,
+            listen_hints=self.speech.listen_hints_for(agent, area),
+        )
+
     def _note_lore_titles(self, agent: Agent, area: Area, ctx) -> None:
         """Tell a memory module that wants them which lore entries this prompt shows."""
         note = getattr(agent.memory.module, "note_lore_titles", None)
