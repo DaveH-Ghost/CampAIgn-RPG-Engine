@@ -42,3 +42,21 @@ def test_same_name_takes_the_first():
     create_agent_from_args(area, 'name "Pip" pdesc "B." desc "B." personality "x" at 4,4')
     first = next(a for a in area.agents if a.name == "Pip")
     assert resolve_target_names(area, _turn(action="listen", target="Pip")).target == first.id
+
+
+def test_plugin_resolvers_get_unmatched_targets():
+    from campaign_rpg_engine import target_names
+
+    session, area = _scene()
+    explorer = area.get_agent()
+
+    def resolver(sess, agent, ar, turn):
+        return "obj_ball_01" if turn.target == "my ball" else None
+
+    target_names.register_target_resolver(resolver)
+    try:
+        turn = _turn(action="interact", target="my ball", verb="kick")
+        out = target_names.resolve_target_names(area, turn, session=session, agent=explorer)
+        assert out.target == "obj_ball_01"
+    finally:
+        target_names._RESOLVERS.remove(resolver)

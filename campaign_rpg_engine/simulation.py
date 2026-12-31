@@ -483,7 +483,7 @@ def run_compound_turn(
     from campaign_rpg_engine.target_names import resolve_target_names
 
     # A target written as a name ("Ceramic Ball") becomes its id (Dave, Jan 1).
-    turn = resolve_target_names(area, turn)
+    turn = resolve_target_names(area, turn, session=session, agent=agent)
     if session is not None:
         hold_trigger_lines(agent.id)
     try:
