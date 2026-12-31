@@ -138,9 +138,6 @@ class AgentCompoundTurn(BaseModel):
                 raise ValueError("ERR:INVALID_TARGET: emote requires target")
             if not self.verb or not str(self.verb).strip():
                 raise ValueError("ERR:INVALID_TARGET: emote requires verb")
-        elif self.action == "none":
-            if self.target or self.verb:
-                raise ValueError(
-                    "ERR:INVALID_TARGET: target and verb must be empty for none"
-                )
+        # "none" ignores a leftover target/verb, and a missing action counts as
+        # "none" (runtime cleans these before validating; they don't fail the turn).
         return self

@@ -160,3 +160,26 @@ def test_other_errors_are_not_retried_here(monkeypatch):
     with pytest.raises(PromptTooLargeError):
         get_structured_turn("prompt", AgentCompoundTurn)
     assert tries == [1]
+
+
+def test_the_second_ask_says_what_was_wrong(monkeypatch):
+    bad = '{"reasoning": "r", "say": "Hi.", "to": ["Pip"], "action": "listen"}'
+    calls = _fake_sequence(monkeypatch, [(bad, "stop"), (GOOD_TURN, "stop")])
+    get_structured_turn("the prompt", AgentCompoundTurn)
+    second = calls[1]["messages"][-1]["content"]
+    assert second.startswith("the prompt") and second.endswith(
+        "Your last reply couldn't be used: listen requires target (who to listen to). "
+        "Reply again with one valid JSON object."
+    )
+    assert calls[0]["messages"][-1]["content"] == "the prompt"
+
+
+def test_harmless_slips_keep_the_turn():
+    # No action: the say still happens. "none" ignores a leftover target or verb.
+    turn = AgentCompoundTurn(reasoning="r", say="Hi.", to=["Pip"], target="agent_pip_01")
+    assert (turn.action, turn.say, turn.target) == ("none", "Hi.", None)
+    turn = AgentCompoundTurn(reasoning="r", action="none", target="agent_pip_01", verb="nod")
+    assert (turn.target, turn.verb) == (None, None)
+    # A reply in the wrong shape altogether is still an error (asked again).
+    with pytest.raises(ValueError):
+        AgentCompoundTurn.model_validate({"turn": {"reasoning": "r"}})

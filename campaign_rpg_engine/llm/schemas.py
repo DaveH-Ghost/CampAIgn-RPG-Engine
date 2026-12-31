@@ -128,11 +128,21 @@ class AgentCompoundTurn(BaseModel):
     def normalize_legacy_keys(cls, data: Any) -> Any:
         data = normalize_compound_turn_payload(data)
         if isinstance(data, dict):
+            # A reply with none of the turn's keys is the wrong shape, not a slip.
+            looks_like_turn = any(
+                key in data for key in ("reasoning", "move", "look", "say", "to", "shout")
+            )
             # Reasoning is private thoughts only: a null or missing value (an
             # occasional model slip) becomes blank instead of failing the turn.
             # The field stays required in the JSON schema sent to the model.
             if data.get("reasoning") is None:
                 data = {**data, "reasoning": ""}
+            # Harmless slips don't cost the turn: a missing action is "none", and
+            # "none" ignores a leftover target or verb (the say and move still run).
+            if data.get("action") in (None, "") and looks_like_turn:
+                data = {**data, "action": "none"}
+            if data.get("action") == "none" and (data.get("target") or data.get("verb")):
+                data = {**data, "target": None, "verb": None}
             action = data.get("action")
             if action == "speak":
                 raise ValueError(
@@ -219,7 +229,4 @@ class AgentCompoundTurn(BaseModel):
         elif self.action == "listen":
             if not self.target or not str(self.target).strip():
                 raise ValueError("ERR:INVALID_TARGET: listen requires target (who to listen to)")
-        elif self.action == "none":
-            if self.target or self.verb:
-                raise ValueError("ERR:INVALID_TARGET: target and verb must be empty for none")
         return self

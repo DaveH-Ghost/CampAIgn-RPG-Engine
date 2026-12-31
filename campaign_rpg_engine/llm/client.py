@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import uuid
 from collections import OrderedDict
@@ -1100,17 +1101,24 @@ def _parse_structured_json(schema: type[T], content: str, *, unwrap: bool = Fals
             ) from second_exc
 
 
-def _retry_once(call: Callable[[], LLMResponse], what: str) -> LLMResponse:
+def _retry_once(
+    call: Callable[[], LLMResponse],
+    what: str,
+    retry_call: Callable[[Exception], LLMResponse] | None = None,
+) -> LLMResponse:
     """Run *call*; if the reply is bad (can't be parsed, cut off by the cap, or
-    empty), ask once more. Network errors, timeouts and rate limits are retried
-    by the client itself (``LLM_MAX_RETRIES``); a prompt that's too big is not
-    retried (the same prompt would fail again)."""
+    empty), ask once more: with *retry_call(first_error)* when given (so the
+    second ask can say what went wrong), else *call* again. Network errors,
+    timeouts and rate limits are retried by the client itself
+    (``LLM_MAX_RETRIES``); a prompt that's too big is not retried (the same
+    prompt would fail again)."""
     try:
         return call()
-    except (LLMParseError, LLMEmptyReplyError) as first:
+    except (LLMParseError, LLMEmptyReplyError) as exc:
+        first: Exception = exc
         logger.warning("%s: bad AI reply, trying once more (%s)", what, str(first)[:200])
     try:
-        response = call()
+        response = retry_call(first) if retry_call is not None else call()
         response.retried = True
         return response
     except LLMParseError as second:
@@ -1138,14 +1146,40 @@ def get_structured_turn(
     *retry_bad_reply* False the first bad reply's error is raised as is.
     """
 
-    def call() -> LLMResponse:
-        return _structured_turn_once(
-            prompt, schema, model, temperature, response_schema, max_tokens
-        )
+    def call(p: str | PromptMessages = prompt) -> LLMResponse:
+        return _structured_turn_once(p, schema, model, temperature, response_schema, max_tokens)
 
     if not retry_bad_reply:
         return call()
-    return _retry_once(call, "turn")
+    # The second ask says what was wrong with the first (at the very bottom of
+    # the user message, so the cached system message is unchanged).
+    return _retry_once(
+        call, "turn", lambda first: call(with_retry_note(prompt, bad_reply_note(first)))
+    )
+
+
+def bad_reply_note(error: Exception) -> str:
+    """One line telling the model why its last reply couldn't be used."""
+    text = str(error)
+    if isinstance(error, LLMEmptyReplyError):
+        reason = "it was empty"
+    elif "REPLY_TOO_LONG" in text:
+        reason = "it was too long"
+    else:
+        found = re.findall(r"ERR:[A-Z_]+: ([^\n\[]+)", text)
+        reasons = [r.strip().rstrip(".") for r in found if "validation error" not in r]
+        reason = reasons[-1] if reasons else "it was not a valid JSON object in the format above"
+    return f"Your last reply couldn't be used: {reason}. Reply again with one valid JSON object."
+
+
+def with_retry_note(prompt: str | PromptMessages, note: str) -> str | PromptMessages:
+    """*prompt* with *note* added at the very bottom of the user message."""
+    messages = prompt if isinstance(prompt, PromptMessages) else lookup_prompt_messages(prompt)
+    if messages is None:
+        return f"{prompt}\n\n{note}"
+    return PromptMessages(
+        system=messages.system, user=f"{messages.user}\n\n{note}" if messages.user else note
+    )
 
 
 def _structured_turn_once(
