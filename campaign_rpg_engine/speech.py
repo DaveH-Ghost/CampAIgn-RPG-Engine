@@ -195,13 +195,59 @@ def speech_problem(agent: Agent, area: Area, turn: Any) -> str | None:
     return None
 
 
+ATTENTION_ROUNDS = 3
+"""Rounds attention lasts after two people last said something to each other."""
+
+
+def _pair(a: str, b: str) -> str:
+    return "|".join(sorted((a, b)))
+
+
 @dataclass
 class SpeechState:
-    """Who is talking (said something with say on their latest turn) and who listens."""
+    """Who is talking (said something with say on their latest turn), who listens,
+    and who has attention on whom.
+
+    **Attention** (Dave, Dec 30): say/listen are about attention, not secrets.
+    When A says something to B, A and B have attention on each other (both
+    ways) for :data:`ATTENTION_ROUNDS` rounds, refreshed whenever either says
+    something to the other. While they do, each hears *everything* the other
+    says, to anyone, so a name forgotten in ``to`` doesn't drop someone out of
+    a conversation they're in. It's hidden from prompts; it only decides who
+    hears what. Listening stays a short look-in until the listener's next turn.
+    """
 
     talking: dict[str, SpeechLine] = field(default_factory=dict)
     listening: dict[str, str] = field(default_factory=dict)
     """listener id -> speaker id, until the listener's next turn."""
+    attention: dict[str, int] = field(default_factory=dict)
+    """"idA|idB" (sorted) -> the round they last said something to each other."""
+    round: int = 1
+    """The current round (the session sets it from the world clock each turn)."""
+
+    def refresh_attention(self, speaker_id: str, to_ids: Iterable[str]) -> None:
+        """*speaker_id* said something to *to_ids*: attention both ways, from now."""
+        for other in to_ids:
+            if other != speaker_id:
+                self.attention[_pair(speaker_id, other)] = self.round
+        for key, last in list(self.attention.items()):
+            if self.round - last > ATTENTION_ROUNDS:
+                del self.attention[key]
+
+    def has_attention(self, a: str, b: str) -> bool:
+        last = self.attention.get(_pair(a, b))
+        return last is not None and self.round - last <= ATTENTION_ROUNDS
+
+    def attentive_to(self, speaker_id: str) -> set[str]:
+        """Everyone with attention on *speaker_id* right now."""
+        out: set[str] = set()
+        for key in self.attention:
+            a, _, b = key.partition("|")
+            if speaker_id in (a, b):
+                other = b if a == speaker_id else a
+                if self.has_attention(speaker_id, other):
+                    out.add(other)
+        return out
 
     def start_turn(self, agent_id: str) -> None:
         """A new turn ends the agent's listening and their 'is talking' state."""
@@ -210,6 +256,8 @@ class SpeechState:
 
     def forget_agent(self, agent_id: str) -> None:
         self.start_turn(agent_id)
+        for key in [k for k in self.attention if agent_id in k.split("|")]:
+            del self.attention[key]
         for listener, speaker in list(self.listening.items()):
             if speaker == agent_id:
                 del self.listening[listener]
@@ -236,14 +284,18 @@ class SpeechState:
         return hints
 
     def listeners_for(self, line: SpeechLine) -> set[str]:
-        """Who listens to the speaker or to one of the people spoken to."""
+        """Who hears a say besides the people it's said to: anyone listening to
+        the speaker or to one of them, and anyone with attention on the speaker."""
         heard = {line.speaker_id, *line.to_ids}
-        return {listener for listener, speaker in self.listening.items() if speaker in heard}
+        out = {listener for listener, speaker in self.listening.items() if speaker in heard}
+        return (out | self.attentive_to(line.speaker_id)) - {line.speaker_id}
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "talking": {aid: line.to_dict() for aid, line in self.talking.items()},
             "listening": dict(self.listening),
+            "attention": dict(self.attention),
+            "round": self.round,
         }
 
     @classmethod
@@ -259,4 +311,6 @@ class SpeechState:
                 if isinstance(line, dict)
             },
             listening={str(k): str(v) for k, v in listening_raw.items()},
+            attention={str(k): int(v) for k, v in (data.get("attention") or {}).items()},
+            round=int(data.get("round", 1) or 1),
         )

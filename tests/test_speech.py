@@ -14,6 +14,7 @@ from campaign_rpg_engine.speech import (
     SAY_AND_SHOUT_NOTE,
     SAY_NEEDS_TARGET_NOTE,
     SpeechLine,
+    SpeechState,
     clean_tone,
     tag_text,
 )
@@ -306,3 +307,53 @@ def test_no_speech_retry_after_another_retry_or_when_speech_is_fine(monkeypatch,
     prompts = _fake_llm(monkeypatch, [first], retried_first=retried_first)
     session.request_compound_turn(explorer)
     assert len(prompts) == 1
+
+
+# --- attention --------------------------------------------------------------------
+
+
+def _round(session, ids, **turns):
+    """One round: each of the three acts once (a turn dict per name, else nothing)."""
+    for name, aid in zip(("explorer", "pip", "ottilie"), ids):
+        session.run_compound_turn(_turn(**turns.get(name, {})), agent_id=aid)
+
+
+def test_attention_hears_lines_said_to_someone_else():
+    # Explorer talked with Ottilie, then forgets her in "to": she still hears it.
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _round(session, ids, explorer={"say": "Hi Ottilie.", "to": [ottilie]})
+    _round(session, ids, explorer={"say": "Pip, she's here too.", "to": [pip]})
+    assert 'Explorer says to Pip: "Pip, she\'s here too."' in _memory(session, ottilie)
+    # Both ways: Ottilie now has attention, so Explorer hears what she says to Pip.
+    _round(session, ids, ottilie={"say": "Hello Pip.", "to": [pip]})
+    assert 'Ottilie says to Pip: "Hello Pip."' in _memory(session, explorer)
+
+
+def test_attention_lasts_three_rounds_and_a_reply_refreshes_it():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    state = session.speech
+    _round(session, ids, explorer={"say": "Hi.", "to": [ottilie]})
+    for _ in range(3):
+        _round(session, ids)
+    assert state.has_attention(explorer, ottilie)
+    # Ottilie answers: refreshed for both.
+    _round(session, ids, ottilie={"say": "Hi back.", "to": [explorer]})
+    for _ in range(3):
+        _round(session, ids)
+    assert state.has_attention(explorer, ottilie)
+    _round(session, ids)
+    assert not state.has_attention(explorer, ottilie)
+    _round(session, ids, explorer={"say": "Gone now.", "to": [pip]})
+    assert "Gone now." not in _memory(session, ottilie)
+
+
+def test_shout_gives_no_attention_and_attention_is_saved():
+    session, explorer, pip, ottilie = _scene()
+    session.run_compound_turn(_turn(shout="Fire!"), agent_id=explorer)
+    assert session.speech.attention == {}
+    session.run_compound_turn(_turn(say="Hi.", to=[pip]), agent_id=explorer)
+    restored = SpeechState.from_dict(session.speech.to_dict())
+    assert restored.has_attention(pip, explorer)
+    assert restored.round == session.speech.round

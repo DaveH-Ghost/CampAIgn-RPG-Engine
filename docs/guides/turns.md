@@ -120,6 +120,11 @@ result = session.run_compound_turn(compound_turn, agent_id=player.id)
   plus anyone listening to the speaker or to one of them, anywhere in the area. Others who can see the
   speaker get "Juno is talking to Pip." (witness kind `talking`, no words). A say with nobody here in `to`
   is not heard ("Nobody heard you: ...").
+- **Attention:** when someone says something to another person, the two have attention on each other
+  for 3 rounds (both ways), refreshed whenever either says something to the other. While they do, each
+  hears everything the other says, to anyone, so someone forgotten in `to` isn't dropped from a
+  conversation they're in. Speech is about attention, not secrets (a whisper would be a separate
+  feature). Attention is hidden from prompts and saved with the game.
 - **shout** is heard by everyone active in the area. One speech per turn: if both come in, the say is kept.
 - **tone** travels with the line and every hearer sees it: `Juno says to you (teasing, sarcastic): "..."`.
   A line with no tone shows no tags.

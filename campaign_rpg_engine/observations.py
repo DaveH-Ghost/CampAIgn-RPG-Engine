@@ -119,8 +119,9 @@ def broadcast_actor_turn(
     step's ``about`` ids (or the actor when none are given).
 
     Speech (``TurnStep.speech``): a shout is heard by everyone active in the
-    area; a say by the people spoken to and anyone listening to the speaker or
-    to them (*speech_state*), wherever they stand in the area; everyone else
+    area; a say by the people spoken to, anyone listening to the speaker or
+    to them, and anyone with attention on the speaker (*speech_state*),
+    wherever they stand in the area; everyone else
     who can see the speaker gets "<A> is talking to <B>." (kind ``talking``).
     """
     witness_steps = observable_witness_steps(steps)

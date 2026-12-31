@@ -196,6 +196,7 @@ def execute_action_phase(
             )
         if speech_state is not None and outcome.speech is not None and not outcome.speech.shout:
             speech_state.talking[agent.id] = outcome.speech
+            speech_state.refresh_attention(agent.id, outcome.speech.to_ids)
         steps.append(
             _make_step(
                 "speak",

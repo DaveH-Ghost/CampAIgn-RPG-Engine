@@ -944,7 +944,8 @@ class Session:
             f"World clock: {'on' if self.world_clock.enabled else 'off'}, "
             f"{self.world_clock.text()}, round {self.world_clock.round}",
             f"Talking: {', '.join(sorted(self.speech.talking)) or '(nobody)'}; "
-            f"listening: {', '.join(f'{k}->{v}' for k, v in sorted(self.speech.listening.items())) or '(nobody)'}",
+            f"listening: {', '.join(f'{k}->{v}' for k, v in sorted(self.speech.listening.items())) or '(nobody)'}; "
+            f"attention: {', '.join(f'{k}@{v}' for k, v in sorted(self.speech.attention.items())) or '(nobody)'}",
             f"Active area (edit scope): {self.active_area_id}",
             f"Agent area: {area_id}",
             f"Active agent: {agent.name} ({agent.id}) at {agent.position}",
@@ -1022,6 +1023,7 @@ class Session:
             )
 
         self._note_round_turn(agent.id)
+        self.speech.round = self.world_clock.round
         turn_number = next_turn_number_for_agent(agent)
         pending_session = self.session_turn + 1
         record = run_compound_turn(
