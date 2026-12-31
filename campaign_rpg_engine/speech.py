@@ -226,10 +226,18 @@ class SpeechState:
     """The current round (the session sets it from the world clock each turn)."""
 
     def refresh_attention(self, speaker_id: str, to_ids: Iterable[str]) -> None:
-        """*speaker_id* said something to *to_ids*: attention both ways, from now."""
-        for other in to_ids:
-            if other != speaker_id:
-                self.attention[_pair(speaker_id, other)] = self.round
+        """*speaker_id* said something to *to_ids*: attention both ways, from now.
+
+        A line said to several people also links them to each other: they're in
+        the same conversation, so a later line one of them says to the speaker
+        alone still reaches the others. One-to-one lines link nobody else, so a
+        barkeep serving people one at a time doesn't become a hub.
+        """
+        group = [other for other in dict.fromkeys(to_ids) if other != speaker_id]
+        for i, other in enumerate(group):
+            self.attention[_pair(speaker_id, other)] = self.round
+            for third in group[i + 1 :]:
+                self.attention[_pair(other, third)] = self.round
         for key, last in list(self.attention.items()):
             if self.round - last > ATTENTION_ROUNDS:
                 del self.attention[key]

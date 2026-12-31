@@ -123,7 +123,9 @@ result = session.run_compound_turn(compound_turn, agent_id=player.id)
 - **Attention:** when someone says something to another person, the two have attention on each other
   for 3 rounds (both ways), refreshed whenever either says something to the other. While they do, each
   hears everything the other says, to anyone, so someone forgotten in `to` isn't dropped from a
-  conversation they're in. Speech is about attention, not secrets (a whisper would be a separate
+  conversation they're in. A line said to several people also links them to each other (they're in
+  one conversation); one-to-one lines link nobody else, so a barkeep serving people one at a time
+  doesn't become a hub. Speech is about attention, not secrets (a whisper would be a separate
   feature). Attention is hidden from prompts and saved with the game.
 - **shout** is heard by everyone active in the area. One speech per turn: if both come in, the say is kept.
 - **tone** travels with the line and every hearer sees it: `Juno says to you (teasing, sarcastic): "..."`.

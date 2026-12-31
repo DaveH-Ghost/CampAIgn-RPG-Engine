@@ -330,6 +330,28 @@ def test_attention_hears_lines_said_to_someone_else():
     assert 'Ottilie says to Pip: "Hello Pip."' in _memory(session, explorer)
 
 
+def test_a_line_said_to_a_group_links_the_group():
+    # The prom slip: Daniel (Explorer) answers both girls; then Brooke (Pip) tells
+    # only Daniel "Ottilie, congrats." Ottilie hears it: the group line linked them.
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _round(session, ids, explorer={"say": "I choose Ottilie.", "to": [pip, ottilie]})
+    assert session.speech.has_attention(pip, ottilie)
+    _round(session, ids, pip={"say": "Ottilie, congrats.", "to": [explorer]})
+    assert 'Pip says to Explorer: "Ottilie, congrats."' in _memory(session, ottilie)
+
+
+def test_one_to_one_lines_link_nobody_else():
+    # A barkeep serving people one at a time doesn't join them into one conversation.
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _round(session, ids, explorer={"say": "Your ale, Pip.", "to": [pip]})
+    _round(session, ids, explorer={"say": "Your stew, Ottilie.", "to": [ottilie]})
+    assert not session.speech.has_attention(pip, ottilie)
+    _round(session, ids, pip={"say": "Thanks.", "to": [explorer]})
+    assert 'Pip says to Explorer: "Thanks."' not in _memory(session, ottilie)
+
+
 def test_attention_lasts_three_rounds_and_a_reply_refreshes_it():
     session, explorer, pip, ottilie = _scene()
     ids = (explorer, pip, ottilie)

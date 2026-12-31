@@ -8,6 +8,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ## Unreleased
 
+- **A line said to a group links the group.** When someone says one line to several people, those people also get attention on each other for 3 rounds, so a later line one of them says to the speaker alone still reaches the rest (the prom test: Daniel answered both girls, then Brooke told only Daniel "Wendy, congrats"). One-to-one lines link nobody else, so someone who talks with many people one at a time (a barkeep) doesn't make the whole room hear everything.
 - **Vision shown to people follows the coordinate mode.** New `Session.passive_vision_for(agent)` returns the passive vision text the agent's prompt shows (coordinate mode, units and slot settings applied). `snapshot()["passive_vision"]` uses it, so in relative mode UIs show bearings and distances instead of "You are at (1, 1)". The prompt itself was already right.
 - **`say` comes before `to` in the reply.** The reply template, JSON schema and field order now put the words first and `to` right after, so the model fills `to` just after naming whoever it addressed (it tended to list only the person it was answering). No change in tokens; parsing is unchanged.
 - **Say and listen rules reworded.** The listen line is trimmed too, and the rules line for `say` now tells the model what `to` is for, "lists every agent you're talking to", instead of "only they and listeners hear", which read like a privacy list and nudged models to leave people out. About 7 tokens shorter in all.
