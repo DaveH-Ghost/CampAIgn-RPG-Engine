@@ -53,8 +53,19 @@ def busy_label(agent: Agent, area: Area | None) -> str:
     return f"{words} ({obj.name})" if obj is not None else words
 
 
+def repeats_busy(turn: AgentCompoundTurn, busy: dict[str, Any]) -> bool:
+    """The same action on the same object again: carrying on, not a new start
+    (live tavern test, Jan 1: models re-send the action to keep at it)."""
+    return (
+        turn.action == "interact"
+        and (turn.target or "").strip() == str(busy.get("object_id", ""))
+        and (turn.verb or "").strip() == str(busy.get("action", ""))
+    )
+
+
 def stops_busy(turn: AgentCompoundTurn) -> bool:
-    """Moving or another real action stops a busy action."""
+    """Moving or another real action stops a busy action (a repeat of the same
+    action was already turned into "carry on" by the simulation)."""
     return bool(str(turn.move or "").strip()) or turn.action in STOPPING_ACTIONS
 
 

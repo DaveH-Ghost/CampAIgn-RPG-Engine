@@ -148,6 +148,22 @@ def execute_nav_phase(
     ]
 
 
+def _busy_carry_on(agent: Agent, turn: AgentCompoundTurn) -> AgentCompoundTurn:
+    """While busy, repeating the action (or a move to its object) means carrying
+    on: drop them from *turn* so they don't run again."""
+    from campaign_rpg_engine.busy import repeats_busy
+
+    busy = agent.busy
+    if not busy:
+        return turn
+    update: dict[str, object] = {}
+    if repeats_busy(turn, busy):
+        update.update(action="none", target=None, verb=None)
+    if str(turn.move or "").strip() == str(busy.get("object_id", "")):
+        update["move"] = None
+    return turn.model_copy(update=update) if update else turn
+
+
 def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn):
     """A busy character's turn (``campaign_rpg_engine.busy``): moving or another
     action stops the action in progress; otherwise it counts one more round and,
@@ -536,6 +552,7 @@ def run_compound_turn(
 
     # A target written as a name ("Ceramic Ball") becomes its id (Dave, Jan 1).
     turn = resolve_target_names(area, turn, session=session, agent=agent)
+    turn = _busy_carry_on(agent, turn)
     if session is not None:
         hold_trigger_lines(agent.id)
     try:

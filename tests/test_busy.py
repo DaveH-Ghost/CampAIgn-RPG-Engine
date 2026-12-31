@@ -78,3 +78,16 @@ def test_busy_and_rounds_are_saved():
     agent = again.get_agent(explorer.id)
     assert agent.busy["done"] == 1
     assert again.find_object("obj_ball_01")[1].actions["kick"].rounds == 3
+
+
+def test_repeating_the_action_carries_on_instead_of_restarting():
+    # Live tavern, Jan 1: models re-send the action (and a move to the object)
+    # to keep at it; that mustn't restart the clock.
+    session, area, explorer, _ = _scene(rounds=3)
+    session.run_compound_turn(_kick(), agent_id=explorer.id)
+    again = _turn(move="obj_ball_01", action="interact", target="obj_ball_01", verb="kick")
+    second = session.run_compound_turn(again, agent_id=explorer.id)
+    assert "You keep at it: kick (Ceramic Ball) (2 of 3 rounds)." in second.message
+    assert "start to" not in second.message
+    session.run_compound_turn(_kick(), agent_id=explorer.id)
+    assert explorer.busy is None
