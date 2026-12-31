@@ -40,7 +40,9 @@ def put_to_sleep(
         agent.asleep = {"until_seconds": int(until_seconds)}
     else:
         agent.asleep = {"until_round": clock.round + max(1, int(rounds or 1))}
-    agent.busy = None
+    from campaign_rpg_engine.busy import stop_busy
+
+    stop_busy(agent, session.get_area_for_agent(agent))
     register_wake_verb()
     session.set_agent_inactive(agent.id, True)
     return None

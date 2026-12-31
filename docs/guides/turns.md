@@ -185,9 +185,14 @@ it's used, as every action did before). With 2 or more, using it makes the chara
   doesn't happen yet.
 - Each of the character's later turns is one more round ("You keep at it: ... (2 of 3 rounds).").
   Each character acts once per round, so its own turns match the world clock.
-- The busy character still gets a full turn every round. Saying, looking, emoting and listening keep
-  the action going; **moving, interacting or using a verb stops it** ("(You stopped: ...; it isn't
-  done.)"), and nothing happens.
+- The busy character still gets a full turn every round and is **held in place**: it can talk, look,
+  emote, listen and use anything within reach (sip a drink while the latte brews). Moving, reaching
+  for something out of range (including verbs that would walk it over) and starting a *different*
+  timed action are refused with a note, and the action keeps going. Repeating the same action just
+  carries on.
+- To quit early it uses the **`stop`** verb ("You stop: ...; it isn't done."). The verb is registered
+  the first time anyone is busy, so games without timed actions keep their prompt. Code can call
+  `busy.stop_busy(agent, area)` (a handler ending it, sleep).
 - At the end of the last round the action runs for real: its handler, result and passive text, like a
   1-round action. Checks inside the handler (skills, items) happen then.
 - Current situation shows "You're busy: make latte (Espresso Machine), 2 more rounds to finish. ..." and

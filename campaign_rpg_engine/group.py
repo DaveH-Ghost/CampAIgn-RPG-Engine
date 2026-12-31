@@ -9,8 +9,8 @@ handler runs once. Handlers can ask who took part with ``group_members``
 (e.g. a team roll or a contest in the RPG plugin), and ``{actor}`` in the
 action's texts names them all ("Bram and Ivy").
 
-Members are busy (``campaign_rpg_engine.busy``): saying, looking, emoting and
-listening keep them in; moving or another action means they give up. If the
+Members are busy (``campaign_rpg_engine.busy``): held in place, they can talk
+and use things within reach; the ``stop`` verb means they give up. If the
 group drops below ``people`` before the end, the countdown stops and it waits
 again. The group is just the characters whose ``Agent.busy`` names the same
 object and action with ``group`` set, so it is saved with the game and undo
@@ -23,7 +23,7 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from campaign_rpg_engine.action_outcome import ActionOutcome
-from campaign_rpg_engine.busy import action_words, duration_text
+from campaign_rpg_engine.busy import KEEP_GOING, action_words, duration_text, register_stop_verb
 
 if TYPE_CHECKING:
     from campaign_rpg_engine.agent import Agent
@@ -111,6 +111,7 @@ def join_group(
         )
     start = members[0].busy.get("start_round") if members else None
     joined = int(getattr(session, "session_turn", 0)) * 1000 + len(members)
+    register_stop_verb()
     agent.busy = {
         "object_id": obj.id,
         "action": action_name,
@@ -190,7 +191,7 @@ def group_situation_line(session: Any, agent: Agent, area: Area, label: str) -> 
     members = members_of(area, str(busy.get("object_id", "")), str(busy.get("action", "")))
     others = _others(members, agent)
     with_text = f" with {others}" if others else ""
-    keep = "You can talk, look, emote or listen; moving or another action means you give up."
+    keep = KEEP_GOING
     if busy.get("start_round") is None:
         obj = area.get_object_by_id(str(busy.get("object_id", "")))
         action = obj.actions.get(str(busy.get("action", ""))) if obj is not None else None

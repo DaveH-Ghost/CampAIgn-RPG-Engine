@@ -1,10 +1,19 @@
 """Actions that take time (Dave, Jan 1 2027)."""
 
+import pytest
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.area_edit import create_agent_from_args
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 from campaign_rpg_engine.session import Session
 from campaign_rpg_engine.situation import build_current_situation
+
+
+@pytest.fixture(autouse=True)
+def _no_stop_verb_after():
+    from campaign_rpg_engine.turn_verbs import registry as verbs
+
+    yield
+    verbs._REGISTRY.pop("stop", None)
 
 
 def _scene(rounds: int = 3):
@@ -45,14 +54,51 @@ def test_a_timed_action_lands_on_its_last_round():
     assert explorer.busy is None
 
 
-def test_moving_or_another_action_stops_it():
-    session, area, explorer, pip = _scene(rounds=3)
+def test_held_in_place_but_can_use_things_in_reach():
+    from campaign_rpg_engine.object_action import ObjectAction
+
+    session, area, explorer, pip = _scene(rounds=5)
+    ball = area.get_object_by_id("obj_ball_01")
+    ball.actions["spin"] = ObjectAction(name="spin", range=1, result="It spins.", passive_result="")
+    ball.actions["polish"] = ObjectAction(
+        name="polish", range=1, result="Shiny.", passive_result="", rounds=2
+    )
+    sign = area.get_object_by_id("obj_sign_01")
+    sign.actions["read"] = ObjectAction(name="read", range=0, result="Words.", passive_result="")
     session.run_compound_turn(_kick(), agent_id=explorer.id)
-    stopped = session.run_compound_turn(
+    start = explorer.position
+    # Walking away is refused; the action keeps going.
+    moved = session.run_compound_turn(_turn(move="obj_sign_01"), agent_id=explorer.id)
+    assert "so you stay put. To leave, stop it first." in moved.message
+    assert explorer.position == start and explorer.busy["done"] == 2
+    # Out of reach and a different timed action are refused too.
+    session.run_compound_turn(_turn(), agent_id=pip.id)
+    far = session.run_compound_turn(
         _turn(action="interact", target="obj_sign_01", verb="read"), agent_id=explorer.id
     )
-    assert "(You stopped: kick (Ceramic Ball); it isn't done.)" in stopped.message
+    assert "Wooden Sign is out of reach" in far.message
+    other = session.run_compound_turn(
+        _turn(action="interact", target="obj_ball_01", verb="polish"), agent_id=explorer.id
+    )
+    assert "You're already busy: kick (Ceramic Ball). Stop it first" in other.message
+    # Something within reach is fine, and it still finishes.
+    spun = session.run_compound_turn(
+        _turn(action="interact", target="obj_ball_01", verb="spin"), agent_id=explorer.id
+    )
+    # Round 5 of 5: the spin happens and the kick lands in the same turn.
+    assert "It spins." in spun.message and "kick" in spun.message.lower()
     assert explorer.busy is None
+
+
+def test_the_stop_verb_quits_early():
+    session, area, explorer, pip = _scene(rounds=3)
+    session.run_compound_turn(_kick(), agent_id=explorer.id)
+    stopped = session.run_compound_turn(_turn(action="verb", verb="stop"), agent_id=explorer.id)
+    assert "You stop: kick (Ceramic Ball); it isn't done." in stopped.message
+    assert explorer.busy is None
+    assert "Explorer stops kick before it's done." in _memory(session, pip.id)
+    again = session.run_compound_turn(_turn(action="verb", verb="stop"), agent_id=explorer.id)
+    assert "You aren't busy with anything." in again.message
 
 
 def test_one_round_actions_are_unchanged_and_vision_shows_rounds():

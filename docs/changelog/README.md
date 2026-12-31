@@ -8,6 +8,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ## Unreleased
 
+- **Busy characters are held in place, not stopped by acting.** While busy they can use anything within reach; moving, out-of-reach actions and a different timed action are refused with a note. Quitting early is the new `stop` verb (registered once anyone is busy) or `busy.stop_busy`.
 - **Group actions.** Object actions have `people` (default 1) and `max_people` (0 = no limit). With 2+ people, characters join and wait; the `rounds` countdown starts once enough are there and ends for everyone together, then the action runs once. `{actor}` names everyone; handlers get them from `campaign_rpg_engine.group.group_members`. Edit commands take `people N` and `max-people N`. See `docs/guides/turns.md`.
 - **Sleep and wake.** `campaign_rpg_engine.sleep.put_to_sleep` makes a character inactive for N rounds or until a clock time; it wakes by itself (round end or GM clock change) and catches up. Others see `wake (asleep)` in vision and get a `wake` verb, registered only once someone sleeps (no prompt change otherwise). Saved on `Agent.asleep`.
 - **Actions that take time.** Object actions have `rounds` (default 1, unchanged). With 2+, the actor is busy: the result lands at the end of the last round; talking, looking, emoting and listening keep it going, and moving or another action stops it. Busy characters still get a full turn every round (Dave). Shown in current situation and passive vision; saved on `Agent.busy`, so undo keeps it. See `docs/guides/turns.md`.

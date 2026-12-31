@@ -148,28 +148,12 @@ def execute_nav_phase(
     ]
 
 
-def _busy_carry_on(agent: Agent, turn: AgentCompoundTurn) -> AgentCompoundTurn:
-    """While busy, repeating the action (or a move to its object) means carrying
-    on: drop them from *turn* so they don't run again."""
-    from campaign_rpg_engine.busy import repeats_busy
-
-    busy = agent.busy
-    if not busy:
-        return turn
-    update: dict[str, object] = {}
-    if repeats_busy(turn, busy):
-        update.update(action="none", target=None, verb=None)
-    if str(turn.move or "").strip() == str(busy.get("object_id", "")):
-        update["move"] = None
-    return turn.model_copy(update=update) if update else turn
-
-
 def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session=None):
     """A busy character's turn (``campaign_rpg_engine.busy``): moving or another
     action stops the action in progress; otherwise it counts one more round and,
     on the last one, the action runs for real. Returns the steps that go before
     this turn's action and a function giving the steps that go after it."""
-    from campaign_rpg_engine.busy import busy_label, stops_busy
+    from campaign_rpg_engine.busy import STOP_VERB, busy_label
 
     busy = agent.busy
 
@@ -179,12 +163,10 @@ def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session=None)
     if not busy:
         return [], nothing
     label = busy_label(agent, area)
+    if turn.action == "verb" and (turn.verb or "").strip() == STOP_VERB:
+        return [], nothing  # the stop verb ends it this turn
     if busy.get("group"):
         return _group_busy_phase(agent, area, turn, session, label)
-    if stops_busy(turn):
-        agent.busy = None
-        stopped = ActionOutcome(result=f"(You stopped: {label}; it isn't done.)", passive_result="")
-        return [_make_step("verb", turn.reasoning, stopped)], nothing
     done = int(busy.get("done", 1)) + 1
     rounds = int(busy.get("rounds", 1))
     if done < rounds:
@@ -220,10 +202,8 @@ def _busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session=None)
 
 def _group_busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session, label: str):
     """A group action member's turn (``campaign_rpg_engine.group``)."""
-    from campaign_rpg_engine.busy import stops_busy
     from campaign_rpg_engine.group import (
         finish_group,
-        leave_group,
         members_of,
         names_text,
         rounds_left,
@@ -238,10 +218,6 @@ def _group_busy_phase(agent: Agent, area: Area, turn: AgentCompoundTurn, session
         line = ActionOutcome(result=text, passive_result="")
         return lambda _s, _a: [_make_step("verb", turn.reasoning, line)]
 
-    if stops_busy(turn):
-        passive = leave_group(agent, area)
-        gave_up = ActionOutcome(result=f"(You gave up: {label}.)", passive_result=passive)
-        return [_make_step("verb", turn.reasoning, gave_up)], nothing
     object_id, action_name = str(busy.get("object_id", "")), str(busy.get("action", ""))
     others = names_text(
         [m.name for m in members_of(area, object_id, action_name) if m.id != agent.id]
@@ -613,7 +589,9 @@ def run_compound_turn(
 
     # A target written as a name ("Ceramic Ball") becomes its id (Dave, Jan 1).
     turn = resolve_target_names(area, turn, session=session, agent=agent)
-    turn = _busy_carry_on(agent, turn)
+    from campaign_rpg_engine.busy import held_in_place
+
+    turn, busy_notes = held_in_place(agent, area, turn, session)
     if session is not None:
         hold_trigger_lines(agent.id)
     try:
@@ -639,7 +617,11 @@ def run_compound_turn(
             source_area_id=source_area_id,
             trigger_fired=trigger_fired,
         )
-        action_steps = busy_before + action_steps + busy_after(session, source_area_id)
+        notes = [
+            _make_step("verb", turn.reasoning, ActionOutcome(result=note, passive_result=""))
+            for note in busy_notes
+        ]
+        action_steps = notes + busy_before + action_steps + busy_after(session, source_area_id)
         add_trigger_results(action_steps)
 
         record = finalize_turn_record(turn, nav_steps, action_steps, turn_number)

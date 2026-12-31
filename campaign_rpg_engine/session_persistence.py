@@ -254,6 +254,10 @@ def deserialize_agent(data: dict[str, Any]) -> Agent:
         busy=dict(data["busy"]) if isinstance(data.get("busy"), dict) else None,
         asleep=dict(data["asleep"]) if isinstance(data.get("asleep"), dict) else None,
     )
+    if agent.busy:
+        from campaign_rpg_engine.busy import register_stop_verb
+
+        register_stop_verb()
     if agent.asleep:
         from campaign_rpg_engine.sleep import register_wake_verb
 

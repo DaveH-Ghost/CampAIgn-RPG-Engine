@@ -1,5 +1,6 @@
 """Group actions (Dave, Jan 1 2027)."""
 
+import pytest
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.area_edit import create_agent_from_args
 from campaign_rpg_engine.interaction_handlers import registry as handlers
@@ -8,6 +9,14 @@ from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 from campaign_rpg_engine.object_action import ObjectAction
 from campaign_rpg_engine.session import Session
 from campaign_rpg_engine.situation import build_current_situation
+
+
+@pytest.fixture(autouse=True)
+def _no_stop_verb_after():
+    from campaign_rpg_engine.turn_verbs import registry as verbs
+
+    yield
+    verbs._REGISTRY.pop("stop", None)
 
 
 def _scene(people=2, rounds=3, max_people=0, handler_id=None):
@@ -79,8 +88,8 @@ def test_giving_up_stops_the_countdown_and_full_groups_refuse():
     full = _run(session, ivy, _lift())
     assert "There's no room to lift (Ceramic Ball): Explorer and Pip already are." in full
     assert ivy.busy is None
-    gave_up = _run(session, explorer, _turn(move="obj_sign_01"))
-    assert "(You gave up: lift (Ceramic Ball).)" in gave_up
+    gave_up = _run(session, explorer, _turn(action="verb", verb="stop"))
+    assert "You stop: lift (Ceramic Ball)." in gave_up
     assert explorer.busy is None and pip.busy["start_round"] is None
     waiting = _run(session, pip, _turn())
     assert "You're still waiting to lift (Ceramic Ball)." in waiting
