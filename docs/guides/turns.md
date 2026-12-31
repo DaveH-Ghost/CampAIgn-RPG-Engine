@@ -119,11 +119,12 @@ result = session.run_compound_turn(compound_turn, agent_id=player.id)
   speaker get "Juno is talking to Pip." (witness kind `talking`, no words). A say with nobody here in `to`
   is not heard ("Nobody heard you: ...").
 - **Attention:** when someone says something to another person, the two have attention on each other
-  for 3 rounds (both ways), refreshed whenever either says something to the other. While they do, each
-  hears everything the other says, to anyone, so someone forgotten in `to` isn't dropped from a
-  conversation they're in. A line said to several people also links them to each other (they're in
-  one conversation); one-to-one lines link nobody else, so a barkeep serving people one at a time
-  doesn't become a hub. Speech is about attention, not secrets (a whisper would be a separate
+  for 3 rounds (both ways), refreshed whenever either says something to the other. A line said to
+  several people also links them to each other for 1 round, so a waitress's "Last orders!" to two
+  tables joins them only briefly; one-to-one lines link nobody else. Besides the people in `to`, a line
+  is heard by anyone with attention on the speaker **and** on someone it's said to: someone forgotten
+  in `to` inside a group still hears it, but a waitress's "Can I take your order?" to table 2 doesn't
+  reach table 1 (linked to her, not to table 2). An emote aimed at someone follows the same rule. Speech is about attention, not secrets (a whisper would be a separate
   feature). Attention is hidden from prompts and saved with the game.
 - **"everyone"** in `to` (Dec 31, replacing the old `shout` key): the whole area hears the line, worded
   as a say ("Juno says to everyone: ..."), and nobody's attention changes. The rules say it's only for

@@ -221,6 +221,10 @@ def speech_problem(agent: Agent, area: Area, turn: Any) -> str | None:
 ATTENTION_ROUNDS = 3
 """Rounds attention lasts after two people last said something to each other."""
 
+GROUP_ATTENTION_ROUNDS = 1
+"""Rounds the people a line was said to stay linked to each other (Dave, Dec 31:
+a waitress's "Last orders!" to two tables shouldn't join them for long)."""
+
 
 def _pair(a: str, b: str) -> str:
     return "|".join(sorted((a, b)))
@@ -244,6 +248,9 @@ class SpeechState:
     listening: dict[str, str] = field(default_factory=dict)
     """listener id -> speaker id, until the listener's next turn."""
     attention: dict[str, int] = field(default_factory=dict)
+    group_attention: dict[str, int] = field(default_factory=dict)
+    """Links between people a line was said to together: "idA|idB" -> round,
+    lasting :data:`GROUP_ATTENTION_ROUNDS`."""
     """"idA|idB" (sorted) -> the round they last said something to each other."""
     round: int = 1
     """The current round (the session sets it from the world clock each turn)."""
@@ -260,19 +267,27 @@ class SpeechState:
         for i, other in enumerate(group):
             self.attention[_pair(speaker_id, other)] = self.round
             for third in group[i + 1 :]:
-                self.attention[_pair(other, third)] = self.round
-        for key, last in list(self.attention.items()):
-            if self.round - last > ATTENTION_ROUNDS:
-                del self.attention[key]
+                self.group_attention[_pair(other, third)] = self.round
+        for store, rounds in (
+            (self.attention, ATTENTION_ROUNDS),
+            (self.group_attention, GROUP_ATTENTION_ROUNDS),
+        ):
+            for key, last in list(store.items()):
+                if self.round - last > rounds:
+                    del store[key]
 
     def has_attention(self, a: str, b: str) -> bool:
-        last = self.attention.get(_pair(a, b))
-        return last is not None and self.round - last <= ATTENTION_ROUNDS
+        key = _pair(a, b)
+        last = self.attention.get(key)
+        if last is not None and self.round - last <= ATTENTION_ROUNDS:
+            return True
+        last = self.group_attention.get(key)
+        return last is not None and self.round - last <= GROUP_ATTENTION_ROUNDS
 
     def attentive_to(self, speaker_id: str) -> set[str]:
         """Everyone with attention on *speaker_id* right now."""
         out: set[str] = set()
-        for key in self.attention:
+        for key in [*self.attention, *self.group_attention]:
             a, _, b = key.partition("|")
             if speaker_id in (a, b):
                 other = b if a == speaker_id else a
@@ -287,8 +302,9 @@ class SpeechState:
 
     def forget_agent(self, agent_id: str) -> None:
         self.start_turn(agent_id)
-        for key in [k for k in self.attention if agent_id in k.split("|")]:
-            del self.attention[key]
+        for store in (self.attention, self.group_attention):
+            for key in [k for k in store if agent_id in k.split("|")]:
+                del store[key]
         for listener, speaker in list(self.listening.items()):
             if speaker == agent_id:
                 del self.listening[listener]
@@ -315,27 +331,44 @@ class SpeechState:
         return hints
 
     def emote_audience(self, actor_id: str, target: str | None) -> set[str]:
-        """Who sees an emote (Dave, Dec 31): its target, anyone with attention on
-        *actor_id*, and anyone listening to them. Target "everyone": the caller
-        shows it to the whole area instead."""
-        out = self.attentive_to(actor_id)
+        """Who sees an emote (Dave, Dec 31): its target, anyone listening to
+        *actor_id*, and anyone with attention on them (aimed at someone: only
+        those also linked to the target, like a say). Target "everyone": the
+        caller shows it to the whole area instead."""
+        aimed = (target or "").strip()
+        out = self.in_conversation(actor_id, [aimed]) if aimed else self.attentive_to(actor_id)
         out |= {listener for listener, speaker in self.listening.items() if speaker == actor_id}
         if target:
             out.add(target.strip())
         return out - {actor_id}
 
+    def in_conversation(self, speaker_id: str, to_ids: Iterable[str]) -> set[str]:
+        """People with attention on *speaker_id* and on at least one of *to_ids*
+        (Dave, Dec 31): a line follows its listeners' conversation. A waitress's
+        "Can I take your order?" to table 2 doesn't reach table 1, who are linked
+        to her but to nobody at table 2; a name forgotten inside a group is still
+        caught (the group line linked them)."""
+        to_set = set(to_ids)
+        return {
+            other
+            for other in self.attentive_to(speaker_id)
+            if other in to_set or any(self.has_attention(other, t) for t in to_set)
+        }
+
     def listeners_for(self, line: SpeechLine) -> set[str]:
         """Who hears a say besides the people it's said to: anyone listening to
-        the speaker or to one of them, and anyone with attention on the speaker."""
+        the speaker or to one of them, and anyone in the conversation
+        (:meth:`in_conversation`)."""
         heard = {line.speaker_id, *line.to_ids}
         out = {listener for listener, speaker in self.listening.items() if speaker in heard}
-        return (out | self.attentive_to(line.speaker_id)) - {line.speaker_id}
+        return (out | self.in_conversation(line.speaker_id, line.to_ids)) - {line.speaker_id}
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "talking": {aid: line.to_dict() for aid, line in self.talking.items()},
             "listening": dict(self.listening),
             "attention": dict(self.attention),
+            "group_attention": dict(self.group_attention),
             "round": self.round,
         }
 
@@ -353,5 +386,8 @@ class SpeechState:
             },
             listening={str(k): str(v) for k, v in listening_raw.items()},
             attention={str(k): int(v) for k, v in (data.get("attention") or {}).items()},
+            group_attention={
+                str(k): int(v) for k, v in (data.get("group_attention") or {}).items()
+            },
             round=int(data.get("round", 1) or 1),
         )

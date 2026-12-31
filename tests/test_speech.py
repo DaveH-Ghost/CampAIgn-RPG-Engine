@@ -309,16 +309,50 @@ def _round(session, ids, **turns):
         session.run_compound_turn(_turn(**turns.get(name, {})), agent_id=aid)
 
 
-def test_attention_hears_lines_said_to_someone_else():
-    # Explorer talked with Ottilie, then forgets her in "to": she still hears it.
+def test_a_line_follows_its_listeners_conversation():
+    # The waitress (Explorer) serves Pip's table, then Ottilie's. Pip is linked
+    # to her but not to Ottilie, so her "order?" to Ottilie doesn't reach him,
+    # and Ottilie's answer doesn't either (Dave, Dec 31).
     session, explorer, pip, ottilie = _scene()
     ids = (explorer, pip, ottilie)
-    _round(session, ids, explorer={"say": "Hi Ottilie.", "to": [ottilie]})
-    _round(session, ids, explorer={"say": "Pip, she's here too.", "to": [pip]})
-    assert 'Explorer says to Pip: "Pip, she\'s here too."' in _memory(session, ottilie)
-    # Both ways: Ottilie now has attention, so Explorer hears what she says to Pip.
+    _round(session, ids, explorer={"say": "Your ale, Pip.", "to": [pip]})
+    _round(session, ids, explorer={"say": "Can I take your order?", "to": [ottilie]})
+    assert "Can I take your order?" not in _memory(session, pip)
+    _round(session, ids, ottilie={"say": "Stew, please.", "to": [explorer]})
+    assert "Stew, please." not in _memory(session, pip)
+    # The waitress is linked to both, so she hears Ottilie talk to Pip.
     _round(session, ids, ottilie={"say": "Hello Pip.", "to": [pip]})
     assert 'Ottilie says to Pip: "Hello Pip."' in _memory(session, explorer)
+
+
+def test_aimed_emotes_follow_the_conversation_too():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _round(session, ids, explorer={"say": "Your ale, Pip.", "to": [pip]})
+    _round(session, ids, explorer={"say": "Evening.", "to": [ottilie]})
+    _round(
+        session,
+        ids,
+        explorer={"action": "emote", "verb": "winked", "target": ottilie},
+    )
+    assert "winked" not in _memory(session, pip)
+    assert "winked" in _memory(session, ottilie)
+
+
+def test_group_links_last_one_round_and_speaker_links_three():
+    # "Last orders!" to both tables links them only briefly (Dave, Dec 31).
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    state = session.speech
+    _round(session, ids, explorer={"say": "Last orders!", "to": [pip, ottilie]})
+    _round(session, ids)
+    assert state.has_attention(pip, ottilie)
+    _round(session, ids)
+    assert not state.has_attention(pip, ottilie)
+    assert state.has_attention(explorer, pip) and state.has_attention(explorer, ottilie)
+    # Saved and loaded with the game.
+    again = type(state).from_dict(state.to_dict())
+    assert again.group_attention == state.group_attention
 
 
 def test_a_line_said_to_a_group_links_the_group():
