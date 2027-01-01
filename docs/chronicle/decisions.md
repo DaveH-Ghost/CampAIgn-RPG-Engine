@@ -83,3 +83,13 @@
   memory 25/25 and 24/25, answer stands out at median 1.55 (was 1.24), 14/25 answers at 1.5 or more
   (was 7/25) while keeping 5% of old memories. (4) Leaving place and names out of the vector search text made
   it worse (1.39, 12/25) and was undone: in Midway the fact usually comes from the same people.
+- **Jan 1, 2027: importance 1-10 per memory, from the card update** (Dave likes it; measured, not used
+  by the desk yet). Midway replay: 25/25 memory questions; the planted-fact memories got 5-7, median of
+  all old memories 5. Tavern (no planted facts): most memories 3-4, serving rounds 2, real news 7-8.
+  Checked by the planted line itself (the earlier checker counted any memory with the answer word):
+  of 22 hidden answer memories, curve z >= 0.6 keeps 21 (29% of old memories kept); z >= 0.6 **and**
+  importance >= 5 also keeps 21 with only 19% kept. The one miss is a time question ("evening of Day 3",
+  z 0.0, importance 4): it needs the time stamp, not a value. Rules picked on Midway alone: check on a
+  second game before using them.
+  The search-fix numbers above used the old checker; regraded, hidden answers at z >= 1.5 went from
+  6/22 (before) to 10/22 with the Qwen3 task line (it still helps, by less than first reported).
