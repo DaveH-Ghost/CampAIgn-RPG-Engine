@@ -121,6 +121,9 @@ class ChronicleRound:
     """1-10 from the card update (Jan 1 2027); None until rated."""
     judged: bool = False
     """Already judged by the crop (it judges each memory once, so the desk doesn't flicker)."""
+    facts: list[str] | None = None
+    """Version 3 (Jan 2 2027, on trial): the memory's facts from the card update. Once the
+    memory leaves recent, the desk shows these instead of its lines; None until listed."""
 
     @property
     def place(self) -> str:
@@ -149,6 +152,8 @@ class ChronicleRound:
             data["importance"] = self.importance
         if self.judged:
             data["judged"] = True
+        if self.facts is not None:
+            data["facts"] = list(self.facts)
         return data
 
     @classmethod
@@ -166,6 +171,7 @@ class ChronicleRound:
             carded=bool(data.get("carded")),
             importance=data.get("importance"),
             judged=bool(data.get("judged")),
+            facts=list(data["facts"]) if data.get("facts") is not None else None,
         )
 
 
@@ -245,7 +251,7 @@ BM25_B = 0.75
 long memory is marked down."""
 
 
-def _keyword_scores(query: str, corpus: list[str], rounds: list[ChronicleRound]) -> list[float]:
+def _keyword_scores(query: str, corpus: list[str], texts: list[str]) -> list[float]:
     """Keyword fit (S3), scored with BM25: shared words, each weighted by how rare it
     is across all memories (a word in more than half of them, like "the" or a name said
     every round, counts for nothing; a rare one like "4417" counts a lot), and a
@@ -262,7 +268,7 @@ def _keyword_scores(query: str, corpus: list[str], rounds: list[ChronicleRound])
 
     want = _words(query)
     weights = {w: weight(w) for w in want}
-    bodies = [[w.casefold() for w in _WORD.findall(r.body())] for r in rounds]
+    bodies = [[w.casefold() for w in _WORD.findall(text)] for text in texts]
     average = sum(len(_WORD.findall(text)) for text in corpus) / total or 1.0
     scores = []
     for words in bodies:
@@ -308,6 +314,9 @@ class ChronicleModule:
     vectors alone), "vector" (S1) or "keyword" (S3)."""
     cards: bool = True
     """Version 2's people and place cards; False is version 1."""
+    facts: bool = False
+    """Version 3, on trial: the card update lists each memory's facts, and a memory that
+    left recent shows only its facts (its vector still comes from the full text)."""
     crop: bool = True
     """Hide recent memories older than CROP_AFTER that neither fit now nor matter (Jan 1 2027
     replays: prompts 9-17% smaller, memory questions unchanged on two games)."""
@@ -462,7 +471,20 @@ class ChronicleModule:
         return head + ":"
 
     def _format_round(self, memory: ChronicleRound) -> str:
+        """As the desk shows it: version 3 shows an old memory's facts, not its lines."""
+        if self.facts and memory.dropped and memory.facts is not None:
+            return "\n".join([self._header(memory), *(f"- {fact}" for fact in memory.facts)])
+        return self._full_text(memory)
+
+    def _full_text(self, memory: ChronicleRound) -> str:
+        """Header and every line: what gets embedded and sent to the card update."""
         return "\n".join([self._header(memory), *(f"- {line}" for line in memory.lines)])
+
+    def _search_text(self, memory: ChronicleRound) -> str:
+        """What keyword search reads: the facts once they replace the lines (v3)."""
+        if self.facts and memory.dropped and memory.facts is not None:
+            return "\n".join(memory.facts)
+        return memory.body()
 
     def _crop_recent(self) -> None:
         """Judge each recent memory once, when it is older than the newest CROP_AFTER and
@@ -602,7 +624,7 @@ class ChronicleModule:
                     }
                 )
         memories = "\n\n".join(
-            f"Memory {n}: {self._format_round(r)}" for n, r in enumerate(pending, 1)
+            f"Memory {n}: {self._full_text(r)}" for n, r in enumerate(pending, 1)
         )
         for memory in pending:
             memory.carded = True
@@ -638,6 +660,7 @@ class ChronicleModule:
                 appearance=str(self._owner.get("appearance") or ""),
                 other_agents=[tuple(o) for o in self._owner.get("others") or []],
                 memory_count=len(snapshot.extra["rounds"]),
+                want_facts=self.facts,
             )
         except Exception as exc:  # noqa: BLE001 - a failed memory call never breaks the game
             logger.warning("Chronicle card update failed; will retry later: %s", exc)
@@ -649,9 +672,12 @@ class ChronicleModule:
                 for memory in snapshot.extra["rounds"]:
                     memory.carded = False
                 return
-            updates, importance = result
+            updates, importance, *rest = result
+            facts = rest[0] if rest else None
             for memory, value in zip(snapshot.extra["rounds"], importance or [], strict=False):
                 memory.importance = value
+            for memory, listed in zip(snapshot.extra["rounds"], facts or [], strict=False):
+                memory.facts = listed
             for row in updates:
                 key = str(row["agent_id"])
                 card = self._cards.setdefault(key, {"score": 0, "summary": ""})
@@ -739,7 +765,11 @@ class ChronicleModule:
         except Exception as exc:  # noqa: BLE001 - a failed memory call never breaks the game (21)
             logger.warning("Chronicle search fell back to keywords: %s", exc)
             vectors = None
-        keyword = _keyword_scores(query, [r.body() for r in self._rounds if r.lines], rounds)
+        keyword = _keyword_scores(
+            query,
+            [self._search_text(r) for r in self._rounds if r.lines],
+            [self._search_text(r) for r in rounds],
+        )
         if vectors is None or self.search == "keyword":
             return keyword
         vector = [_cosine(vectors, r.vector) if r.vector else 0.0 for r in rounds]
@@ -756,7 +786,7 @@ class ChronicleModule:
         cached = (
             self._query_cache[1] if self._query_cache and self._query_cache[0] == query else None
         )
-        texts = [self._format_round(r) for r in missing] + ([] if cached else [query])
+        texts = [self._full_text(r) for r in missing] + ([] if cached else [query])
         if not texts:
             return cached
         got = get_embeddings(texts)
@@ -790,6 +820,7 @@ class ChronicleModule:
             "search": self.search,
             "cards": self.cards,
             "crop": self.crop,
+            "facts": self.facts,
             "card_data": self.cards_view(),
             "total_turns": self._total_turns,
             "now_clock": self._now_clock,
@@ -805,6 +836,7 @@ class ChronicleModule:
         self.search = str(data.get("search", "mix"))
         self.cards = bool(data.get("cards", True))
         self.crop = bool(data.get("crop", True))
+        self.facts = bool(data.get("facts", False))
         with self._lock:
             self._cards = {k: dict(v) for k, v in (data.get("card_data") or {}).items()}
         self._total_turns = int(data.get("total_turns", 0))

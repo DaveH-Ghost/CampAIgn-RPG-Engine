@@ -30,15 +30,19 @@ def _fake_cards(monkeypatch):
 
     def fake(*, agent_name, memories, cards, memory_count=0, **_kw):
         CARD_CALLS.append({"agent": agent_name, "memories": memories, "cards": cards})
-        return [
-            {
-                "agent_id": c["agent_id"],
-                "name": c["name"],
-                "delta": 1,
-                "summary": f"note by {agent_name}",
-            }
-            for c in cards
-        ], [min(10, n) for n in range(1, memory_count + 1)]
+        return (
+            [
+                {
+                    "agent_id": c["agent_id"],
+                    "name": c["name"],
+                    "delta": 1,
+                    "summary": f"note by {agent_name}",
+                }
+                for c in cards
+            ],
+            [min(10, n) for n in range(1, memory_count + 1)],
+            None,
+        )
 
     monkeypatch.setattr("campaign_rpg_engine.llm.chronicle_update.generate_card_updates", fake)
 
@@ -349,6 +353,7 @@ def test_template_config_keeps_text_and_switch_settings():
         "search": "keyword",
         "cards": False,
         "crop": True,
+        "facts": False,
     }
 
 
@@ -415,7 +420,9 @@ def test_keyword_search_marks_down_long_memories():
         for n in range(6)
     ]
     rounds = [short, long, *filler]
-    scores = chron._keyword_scores("What was the race number?", [r.body() for r in rounds], rounds)
+    scores = chron._keyword_scores(
+        "What was the race number?", [r.body() for r in rounds], [r.body() for r in rounds]
+    )
     assert scores[0] > scores[1] > 0
     assert all(s == 0 for s in scores[2:])
 
@@ -498,3 +505,56 @@ def test_crop_is_on_by_default_and_saved():
     from campaign_rpg_engine.memory_modules.registry import create_module
 
     assert create_module("chronicle", crop="off").crop is False
+
+
+def test_version_3_shows_only_facts_for_old_memories(monkeypatch):
+    seen = []
+
+    def fake(texts):
+        seen.extend(texts)
+        return [[1.0, 0.0] for _ in texts]
+
+    monkeypatch.setattr("campaign_rpg_engine.llm.client.get_embeddings", fake)
+    module = chron.ChronicleModule(facts=True)
+    old = chron.ChronicleRound(
+        round=1,
+        clock=None,
+        area="yard",
+        lines=["Fen: My nets? Shed nine, behind the chandlery, mind the gulls."],
+        dropped=True,
+        facts=["Fen keeps his nets in shed nine, behind the chandlery."],
+    )
+    unlisted = chron.ChronicleRound(
+        round=2, clock=None, area="yard", lines=["Bram: Fine morning."], dropped=True
+    )
+    module._rounds = [old, unlisted]
+    assert module._format_round(old).endswith(
+        "- Fen keeps his nets in shed nine, behind the chandlery."
+    )
+    assert "mind the gulls" in module._full_text(old)
+    assert "Fine morning" in module._format_round(unlisted)  # no facts yet: full text
+    module._vectors([old], "now")
+    assert "mind the gulls" in seen[0]  # the vector comes from the full text
+    assert module._search_text(old).startswith("Fen keeps")
+    back = chron.ChronicleRound.from_dict(old.to_dict())
+    assert back.facts == old.facts
+    module.facts = False
+    assert "mind the gulls" in module._format_round(old)  # version 2 ignores the facts
+
+
+def test_card_update_asks_for_facts_and_reads_them():
+    from campaign_rpg_engine.llm.chronicle_update import build_card_update_prompt, split_facts
+
+    prompt = build_card_update_prompt(
+        agent_name="Nell",
+        memories="Memory 1: ...",
+        cards=[],
+        max_chars=500,
+        memory_count=2,
+        want_facts=True,
+    )
+    assert '"facts"' in prompt
+    reply = '{"cards": [], "importance": [3, 6], "facts": [["A."], "B."]}'
+    assert split_facts(reply, 2) == [["A."], ["B."]]
+    assert split_facts(reply, 3) is None
+    assert split_facts('{"cards": []}', 2) is None

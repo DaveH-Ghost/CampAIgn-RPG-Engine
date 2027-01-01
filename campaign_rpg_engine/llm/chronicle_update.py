@@ -6,7 +6,8 @@ Jan 1): a second net for facts the memory slots miss. Reuses Affinity 2.0's
 score ladder and reply checker.
 
 The same call rates each memory's importance from 1 to 10 (Jan 1 2027, measured
-first, not used by the desk yet): how much the character would care to remember it.
+first): how much the character would care to remember it. Version 3 (Jan 2 2027, on
+trial) also lists each memory's facts: an old memory shows only its facts on the desk.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ def build_card_update_prompt(
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
     memory_count: int = 0,
+    want_facts: bool = False,
 ) -> str:
     people: list[str] = []
     places: list[str] = []
@@ -56,7 +58,24 @@ def build_card_update_prompt(
     identity = format_consolidation_identity_preamble(
         personality=personality, appearance=appearance, other_agents=other_agents
     )
-    if memory_count:
+    if memory_count and want_facts:
+        importance_rules = f"""- Also rate each numbered memory's importance from 1 to 10: how much {agent_name} would
+  care to remember it later. 1-2: routine (small talk, greetings, chores done again, moving
+  about). 3-5: ordinary moments with some personal meaning. 6-8: something new and lasting
+  (a fact learned about someone or the world, a plan, a promise, a first meeting). 9-10: big
+  events that change things for {agent_name}.
+- Also list each numbered memory's facts: later {agent_name} will see only these facts, not the
+  memory, so keep everything worth remembering. One short sentence per fact, written to
+  {agent_name} as "you": who said or did what (by name) and to whom; names, numbers, places, days
+  and times; jobs, habits, plans, promises; anything told in secret (and who asked you to keep
+  it); and how you felt about it. Keep small details someone mentioned in passing. Skip
+  greetings and filler; a routine memory may have just one fact. Do not invent anything.
+- Reply with ONLY a JSON object (no markdown fences):
+  {{"cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...],
+   "importance": [one number per memory, in order: {memory_count} numbers],
+   "facts": [one list of fact sentences per memory, in order: {memory_count} lists]}}
+"""
+    elif memory_count:
         importance_rules = f"""- Also rate each numbered memory's importance from 1 to 10: how much {agent_name} would
   care to remember it later. 1-2: routine (small talk, greetings, chores done again, moving
   about). 3-5: ordinary moments with some personal meaning. 6-8: something new and lasting
@@ -115,12 +134,13 @@ def generate_card_updates(
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
     memory_count: int = 0,
-) -> tuple[list[dict[str, Any]], list[int] | None]:
+    want_facts: bool = False,
+) -> tuple[list[dict[str, Any]], list[int] | None, list[list[str]] | None]:
     """Ask the model for every card's change, and each memory's importance when
-    *memory_count* is given. Raises on a bad card reply; a bad or missing importance
-    list gives None (it never fails the update)."""
+    *memory_count* is given (and facts with *want_facts*). Raises on a bad card reply;
+    a bad or missing importance or fact list gives None (it never fails the update)."""
     if not cards:
-        return [], None
+        return [], None, None
     prompt = build_card_update_prompt(
         agent_name=agent_name,
         memories=memories,
@@ -130,12 +150,14 @@ def generate_card_updates(
         appearance=appearance,
         other_agents=other_agents,
         memory_count=memory_count,
+        want_facts=want_facts,
     )
     response = get_text_completion(prompt, temperature=0.2)
     raw = str(response.parsed).strip()
     if not raw:
         raise RuntimeError("LLM returned an empty card update")
     card_rows, importance = split_card_reply(raw, memory_count)
+    facts = split_facts(raw, memory_count) if want_facts else None
     updates = parse_and_validate_affinity_updates(
         card_rows, candidates=cards, max_summary_chars=max_chars, allow_double_delta=True
     )
@@ -151,10 +173,10 @@ def generate_card_updates(
         phase="memory_chronicle_cards",
         prompt=prompt,
         raw_output=response.raw_response,
-        result=json.dumps({"cards": updates, "importance": importance}),
+        result=json.dumps({"cards": updates, "importance": importance, "facts": facts}),
         tokens=tokens,
     )
-    return updates, importance
+    return updates, importance, facts
 
 
 def split_card_reply(raw: str, memory_count: int) -> tuple[str, list[int] | None]:
@@ -181,3 +203,26 @@ def split_card_reply(raw: str, memory_count: int) -> tuple[str, list[int] | None
         return cards, [max(1, min(10, int(v))) for v in values]
     except (TypeError, ValueError):
         return cards, None
+
+
+def split_facts(raw: str, memory_count: int) -> list[list[str]] | None:
+    """The fact lists (version 3): one list of sentences per memory, in order.
+    Anything else gives None, and those memories keep their full text."""
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`").removeprefix("json").strip()
+    try:
+        data = json.loads(cleaned[cleaned.find("{") : cleaned.rfind("}") + 1])
+    except (json.JSONDecodeError, ValueError):
+        return None
+    values = data.get("facts") if isinstance(data, dict) else None
+    if not isinstance(values, list) or len(values) != memory_count:
+        return None
+    out: list[list[str]] = []
+    for item in values:
+        if isinstance(item, str):
+            item = [item]
+        if not isinstance(item, list):
+            return None
+        out.append([str(f).strip() for f in item if str(f).strip()])
+    return out
