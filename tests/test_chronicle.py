@@ -411,3 +411,15 @@ def test_keyword_search_marks_down_long_memories():
     scores = chron._keyword_scores("What was the race number?", [r.body() for r in rounds], rounds)
     assert scores[0] > scores[1] > 0
     assert all(s == 0 for s in scores[2:])
+
+
+def test_qwen3_search_text_gets_the_task_line(monkeypatch):
+    module = chron.ChronicleModule()
+    module._rounds = [chron.ChronicleRound(round=1, clock=None, area="cafe", lines=["Hi."])]
+    monkeypatch.setattr(
+        "campaign_rpg_engine.llm.client.resolve_embed_model", lambda: "qwen/qwen3-embedding-8b"
+    )
+    text = module._embed_query()
+    assert text.startswith("Instruct: ") and text.endswith("Hi.")
+    monkeypatch.setattr("campaign_rpg_engine.llm.client.resolve_embed_model", lambda: "other-embed")
+    assert not module._embed_query().startswith("Instruct:")

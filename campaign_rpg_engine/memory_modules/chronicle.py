@@ -72,6 +72,12 @@ CARD_MAX_CHARS = 500
 PLACES_SHOWN = 5
 """Most recent places with a card on the desk (A3)."""
 PLACE_PREFIX = "place:"
+QUERY_INSTRUCTION = (
+    "Given the latest moment in a story, find past moments the character remembers "
+    "that are relevant to it"
+)
+"""Qwen3 embedding models want a one-line task before the search text (not before
+the memories); without it their search gets worse (model card)."""
 _YOU = re.compile(r"\byou\b", re.IGNORECASE)
 _WORD = re.compile(r"[^\W_]{3,}", re.UNICODE)
 
@@ -613,6 +619,16 @@ class ChronicleModule:
         place = latest.area + (f" {latest.zone}" if latest.zone else "")
         return "\n".join([place, *names, *latest.lines])
 
+    def _embed_query(self) -> str:
+        """The text embedded for "now": the query, with the search task in front for
+        Qwen3 embedding models (Jan 1 2027)."""
+        query = self._query_text()
+        from campaign_rpg_engine.llm.client import resolve_embed_model
+
+        if query and "qwen3-embedding" in (resolve_embed_model() or "").lower():
+            return f"Instruct: {QUERY_INSTRUCTION}\nQuery: {query}"
+        return query
+
     def _lookups(self) -> list[ChronicleRound]:
         """Old rounds brought back by fit with now, each with its neighbours (M7),
         up to a quarter of the budget. The hit goes in first; its neighbours only
@@ -657,7 +673,7 @@ class ChronicleModule:
     def _scores(self, rounds: list[ChronicleRound]) -> list[float]:
         query = self._query_text()
         try:
-            vectors = self._vectors(rounds, query)
+            vectors = self._vectors(rounds, self._embed_query())
         except Exception as exc:  # noqa: BLE001 - a failed memory call never breaks the game (21)
             logger.warning("Chronicle search fell back to keywords: %s", exc)
             vectors = None
