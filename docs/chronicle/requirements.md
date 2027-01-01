@@ -69,7 +69,7 @@ R2. **(Changed Dec 29: counts rounds now, start every 8 rounds; see M1.)** Origi
     At the threshold (start at **40**, tuned by the score) one AI call updates everyone who appears in
     those turns, like 2.0's Call B; the AI decides who actually interacted.
 R3. **The update sees the actual lines** from those turns, plus each person's current score and note.
-R4. **The note holds feelings and impressions;** plain facts about a person (job, usual order) are not
+R4. **(Changed Jan 1: one paragraph holds feelings *and* facts about the person, a second net for what the memory slots miss; see decisions.)** Originally: **The note holds feelings and impressions;** plain facts about a person (job, usual order) are not
     its job (where they live is still to be decided with the other memory parts).
 R5. **Works in any game,** structured or open-ended: nothing waits for a scene or chapter to end.
 R6. **(Dave, Jan 1)** A character **runs any pending relationship update when it goes inactive**

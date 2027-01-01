@@ -65,7 +65,7 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
     ),
     "chronicle": lambda **cfg: ChronicleModule(
         budget=int(cfg.get("budget", CHRONICLE_DEFAULT_BUDGET)),
-        search=str(cfg.get("search", "vector")),
+        search=str(cfg.get("search", "mix")),
     ),
 }
 

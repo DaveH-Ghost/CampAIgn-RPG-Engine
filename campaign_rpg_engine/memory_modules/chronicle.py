@@ -203,8 +203,9 @@ class ChronicleModule:
 
     module_id: str = "chronicle"
     budget: int = DEFAULT_BUDGET
-    search: str = "vector"
-    """ "vector" (S1), "keyword" (S3) or "mix" (both, by rank; being tested)."""
+    search: str = "mix"
+    """ "mix" (default: vectors and keywords by rank; Jan 1 replay: Midway 84% vs 79% for
+    vectors alone), "vector" (S1) or "keyword" (S3)."""
 
     _rounds: list[ChronicleRound] = field(default_factory=list, repr=False)
     _total_turns: int = field(default=0, repr=False)
@@ -454,7 +455,7 @@ class ChronicleModule:
     def restore_state(self, data: dict[str, Any]) -> None:
         self.budget = int(data.get("budget", DEFAULT_BUDGET))
         validate_budget(self.budget)
-        self.search = str(data.get("search", "vector"))
+        self.search = str(data.get("search", "mix"))
         self._total_turns = int(data.get("total_turns", 0))
         self._now_clock = data.get("now_clock")
         self._rounds = [ChronicleRound.from_dict(r) for r in data.get("rounds", [])]

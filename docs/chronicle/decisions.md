@@ -56,4 +56,15 @@
 - **Dec 30, 2026:** Neighbour rule (M7, Dave's idea): a looked-up round brings the nearest round before and
   after in a different spot. Word lists for "after/before/then" would need every language; always bringing
   ±3 rounds would fill the lookup budget with one hit.
+- **Jan 1, 2027:** Search mixes vectors and keywords by rank (reciprocal rank fusion), now the default (Dave's
+  idea, tried before adding line vectors, which would bloat memory with many characters). On one recorded
+  Midway game replayed 3 times each: mix 63/75 (84%) and 27/27 on never-happened/wasn't-told, vectors alone
+  59/75 (79%), Affinity 2.0 64/75 (85%). Vectors alone lost facts among look-alike rounds (Juno's dad's job,
+  6/6 missed); an exact rare word ("job") finds them.
+- **Jan 1, 2027:** Tests replay a recorded game (Dave): the AI's story turns are saved once (`--record`) and
+  played back (`--replay`), so every memory module gets the same story, filler included, and only the
+  questions cost money. Dice are seeded; a replay reports turns that came out differently (0 so far).
+- **Jan 1, 2027 (R4 changed):** a relationship's paragraph holds **feelings and facts** about the person, one
+  paragraph (Dave). It's a second net for things the memory slots miss; facts may drop out of it, the rounds
+  still have them. Pending updates run when a character goes inactive (R6).
 
