@@ -93,3 +93,9 @@
   second game before using them.
   The search-fix numbers above used the old checker; regraded, hidden answers at z >= 1.5 went from
   6/22 (before) to 10/22 with the Qwen3 task line (it still helps, by less than first reported).
+- **Jan 1, 2027: crop for older recent memories, on trial (off by default).** Each recent memory older than
+  the newest 5 is judged once, when it has an importance: kept if it fits now strongly (curve 1.5+) or
+  somewhat (0.6+) with importance at or above the character's median; else hidden (still stored, carded,
+  searchable). Replays, crop off vs on: Midway prompt median 6,840 → 6,006 tokens (second half 7,346 →
+  6,744), memory questions 25/25 both; harbor (second recorded game) 4,068 → 3,685 (second half 5,160 →
+  4,273), memory questions 20/22 both. Prompt caching not measured yet.
