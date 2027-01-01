@@ -216,19 +216,42 @@ def _words(text: str) -> set[str]:
     return {w.casefold() for w in _WORD.findall(text)}
 
 
+BM25_K1 = 1.2
+BM25_B = 0.75
+"""The usual BM25 constants: K1 caps how much saying a word again adds, B how much a
+long memory is marked down."""
+
+
 def _keyword_scores(query: str, corpus: list[str], rounds: list[ChronicleRound]) -> list[float]:
-    """Keyword fit (S3): shared words, each weighted by how rare it is across all
-    memories, so words found everywhere ("the", a name said every round) count
-    for nothing and a rare one ("4417", "vault") counts a lot."""
+    """Keyword fit (S3), scored with BM25: shared words, each weighted by how rare it
+    is across all memories (a word in more than half of them, like "the" or a name said
+    every round, counts for nothing; a rare one like "4417" counts a lot), and a
+    long memory marked down so it doesn't win just by holding more words (Jan 1 2027:
+    long scene openings beat the facts)."""
     seen = [_words(text) for text in corpus]
     total = len(seen) or 1
 
     def weight(word: str) -> float:
         found = sum(1 for words in seen if word in words)
-        return math.log(total / found) if found else 0.0
+        # Classic BM25 weight, floored at 0: a word in more than half the memories
+        # counts for nothing (it finds nothing; in mix any score above 0 is a find).
+        return max(0.0, math.log((total - found + 0.5) / (found + 0.5))) if found else 0.0
 
     want = _words(query)
-    return [sum(weight(w) for w in want & _words(r.body())) for r in rounds]
+    weights = {w: weight(w) for w in want}
+    bodies = [[w.casefold() for w in _WORD.findall(r.body())] for r in rounds]
+    average = sum(len(_WORD.findall(text)) for text in corpus) / total or 1.0
+    scores = []
+    for words in bodies:
+        length = len(words)
+        score = 0.0
+        for word in want:
+            count = words.count(word)
+            if count:
+                shrink = 1 - BM25_B + BM25_B * length / average
+                score += weights[word] * count * (BM25_K1 + 1) / (count + BM25_K1 * shrink)
+        scores.append(score)
+    return scores
 
 
 RANK_MIX_K = 60

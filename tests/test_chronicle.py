@@ -389,3 +389,25 @@ def test_a_hit_is_kept_when_its_neighbours_do_not_fit():
     module._scores = lambda rounds: [1.0 if r is hit else 0.0 for r in rounds]
     assert module._round_tokens(hit) + module._round_tokens(before) > 150
     assert module._lookups() == [hit]
+
+
+def test_keyword_search_marks_down_long_memories():
+    short = chron.ChronicleRound(
+        round=1, clock=None, area="a", lines=["Race number 27, look for it."]
+    )
+    long = chron.ChronicleRound(
+        round=2,
+        clock=None,
+        area="b",
+        lines=[
+            "A race night at the market: " + "lights, noise, crowds and stalls everywhere. " * 15
+        ],
+    )
+    filler = [
+        chron.ChronicleRound(round=3 + n, clock=None, area="c", lines=[f"Quiet talk {n}."])
+        for n in range(6)
+    ]
+    rounds = [short, long, *filler]
+    scores = chron._keyword_scores("What was the race number?", [r.body() for r in rounds], rounds)
+    assert scores[0] > scores[1] > 0
+    assert all(s == 0 for s in scores[2:])
