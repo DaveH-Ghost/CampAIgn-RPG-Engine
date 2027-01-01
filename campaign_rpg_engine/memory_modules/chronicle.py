@@ -592,7 +592,9 @@ class ChronicleModule:
 
     def _lookups(self) -> list[ChronicleRound]:
         """Old rounds brought back by fit with now, each with its neighbours (M7),
-        up to a quarter of the budget."""
+        up to a quarter of the budget. The hit goes in first; its neighbours only
+        take room that's left, so context never pushes out a match (Jan 1 2027: the
+        race number was lost when a hit's neighbours didn't fit)."""
         dropped = [r for r in self._rounds if r.dropped]
         if not dropped:
             return []
@@ -602,13 +604,18 @@ class ChronicleModule:
         for _score, hit in sorted(zip(scores, dropped, strict=True), key=lambda p: -p[0]):
             if _score <= 0:
                 break
-            group = [hit, *self._neighbours(hit)]
-            new = [r for r in group if r.dropped and r not in picked]
-            cost = sum(self._round_tokens(r) for r in new)
-            if not new or cost > room:
-                continue
-            picked.extend(new)
-            room -= cost
+            if hit not in picked:
+                cost = self._round_tokens(hit)
+                if cost > room:
+                    continue
+                picked.append(hit)
+                room -= cost
+            for near in self._neighbours(hit):
+                if near.dropped and near not in picked:
+                    cost = self._round_tokens(near)
+                    if cost <= room:
+                        picked.append(near)
+                        room -= cost
         return picked
 
     def _neighbours(self, hit: ChronicleRound) -> list[ChronicleRound]:

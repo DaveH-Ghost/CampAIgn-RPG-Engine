@@ -375,3 +375,17 @@ def test_old_saves_with_256_number_vectors_still_load():
         {"round": 1, "clock": None, "area": "cafe", "lines": ["hi"], "vector": old}
     ).vector
     assert len(loaded) == 128 and abs(loaded[0] - 1.0) < 1e-6  # cut, then scaled again
+
+
+def test_a_hit_is_kept_when_its_neighbours_do_not_fit():
+    module = chron.ChronicleModule(budget=600)  # lookup room: 150 tokens
+    long = ["Filler: " + "the rain keeps falling on the long grey street " * 12]
+    before = chron.ChronicleRound(round=1, clock=None, area="market", lines=long, dropped=True)
+    hit = chron.ChronicleRound(
+        round=2, clock=None, area="track", lines=["Kestrel: look for number 27."], dropped=True
+    )
+    after = chron.ChronicleRound(round=3, clock=None, area="market", lines=long, dropped=True)
+    module._rounds = [before, hit, after]
+    module._scores = lambda rounds: [1.0 if r is hit else 0.0 for r in rounds]
+    assert module._round_tokens(hit) + module._round_tokens(before) > 150
+    assert module._lookups() == [hit]
