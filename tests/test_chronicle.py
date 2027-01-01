@@ -68,6 +68,9 @@ def test_one_round_is_one_memory_with_time_place_and_who():
     assert '- Explorer says to you: "Morning, Pip."' in desk
     assert '- You said to Explorer: "Morning!"' in desk
     assert "Day 1 (today), 9:10 AM" in desk
+    # The newest round is still going on, and already says who it's with.
+    _round(session, ids, explorer={"say": "Still here?", "to": [pip]})
+    assert _desk(session, pip).splitlines()[-2].endswith("(with Explorer):")
     # Ottilie only saw "talking", which makes no memory; her yawn is hers alone here.
     assert "talking" not in _desk(session, ottilie)
 

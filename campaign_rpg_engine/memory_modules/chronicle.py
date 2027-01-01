@@ -215,8 +215,9 @@ class ChronicleModule:
         done.with_names = self._with_names(done)
         self._drop_old()
 
-    def _with_names(self, current: ChronicleRound) -> list[str]:
-        """People dealt with in the last 3 rounds here, still present (M6)."""
+    def _with_names(self, current: ChronicleRound, *, prune: bool = True) -> list[str]:
+        """People dealt with in the last 3 rounds here, still present (M6).
+        *prune* (when a round closes) forgets dealings too old to matter again."""
         if current.round is None:
             return []
         ids: list[str] = []
@@ -229,7 +230,9 @@ class ChronicleModule:
                 and agent_id not in ids
             ):
                 ids.append(agent_id)
-        self._dealt = [d for d in self._dealt if d[0] is None or d[0] > current.round - WITH_ROUNDS]
+        if prune:
+            cutoff = current.round - WITH_ROUNDS
+            self._dealt = [d for d in self._dealt if d[0] is None or d[0] > cutoff]
         return [self._names.get(i, i) for i in ids]
 
     def _deal(self, current: ChronicleRound, agent_id: str | None) -> None:
@@ -289,8 +292,11 @@ class ChronicleModule:
     def _header(self, memory: ChronicleRound) -> str:
         place = memory.area + (f" at {memory.zone}" if memory.zone else "")
         head = f"{time_label(memory.clock, self._now_clock, memory.round)}, {place}"
-        if memory.with_names:
-            head += f" (with {', '.join(memory.with_names)})"
+        names = memory.with_names
+        if not names and self._rounds and memory is self._rounds[-1]:
+            names = self._with_names(memory, prune=False)  # the round still going on
+        if names:
+            head += f" (with {', '.join(names)})"
         return head + ":"
 
     def _format_round(self, memory: ChronicleRound) -> str:
