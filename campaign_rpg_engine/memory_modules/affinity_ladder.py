@@ -33,11 +33,11 @@ AFFINITY_TAGS: dict[int, str] = {
 
 # Per-score guidance: when to emit +1 / -1 during consolidation (window-only).
 AFFINITY_PLUS_GUIDANCE: dict[int, str] = {
-    10: "(Impossible — already at MAX. Never emit +1.)",
+    10: "(Already at the top: the change is 0.)",
     9: (
         "Exceptional devotion or sacrifice from {name} that clearly steps past "
-        "adoration into deep love — rare, unmistakable, and heartfelt. Do not "
-        "raise for another pleasant moment."
+        "adoration into deep love — rare, unmistakable, and heartfelt. Another "
+        "pleasant moment stays +0."
     ),
     8: (
         "Sustained warmth or a standout act of care/loyalty that deepens fondness "
@@ -46,7 +46,7 @@ AFFINITY_PLUS_GUIDANCE: dict[int, str] = {
     7: (
         "Clear evidence of deepening attachment beyond “care a great deal” — "
         "vulnerability shared and honored, protection, long-horizon kindness. "
-        "Hard to earn; do not rubber-stamp."
+        "Hard to earn; save it for the real thing."
     ),
     6: (
         "Something that elevates “like a lot” into real caring — emotional support "
@@ -61,7 +61,7 @@ AFFINITY_PLUS_GUIDANCE: dict[int, str] = {
     4: (
         "Affirming, trust-building moments that deepen liking into warmer regard. "
         "Steady niceness over empty small talk can qualify; one empty compliment "
-        "should not."
+        "stays +0."
     ),
     3: (
         "Friendly rapport clearly warming — pleasant cooperation, humor that lands, "
@@ -117,8 +117,8 @@ AFFINITY_PLUS_GUIDANCE: dict[int, str] = {
     ),
     -10: (
         "Hard but possible: serious contrary evidence — sacrifice for them, undeniable "
-        "moral turn, or forced reevaluation that even hatred can't ignore. Mild civility "
-        "is not enough. Prefer +0 unless thaw is unmistakable."
+        "moral turn, or forced reevaluation that even hatred must face. Mild civility "
+        "stays +0; keep +0 until the thaw is unmistakable."
     ),
 }
 
@@ -126,8 +126,8 @@ AFFINITY_MINUS_GUIDANCE: dict[int, str] = {
     10: (
         "Only a serious breach of trust or cruelty from {name} that would genuinely wound "
         "someone deeply in love — betrayal, humiliation, or harm that cannot be laughed "
-        "off. Ordinary disagreement, delay, or mild insensitivity is not enough. Prefer "
-        "+0 for almost everything else."
+        "off. Ordinary disagreement, delay, or mild insensitivity stays +0, as does "
+        "almost everything else."
     ),
     9: (
         "Clear hurt or disappointment that cools adoration into fondness: broken promise "
@@ -136,7 +136,7 @@ AFFINITY_MINUS_GUIDANCE: dict[int, str] = {
     ),
     8: (
         "Meaningful letdown or coldness relative to how fond they are; enough to step "
-        "back from “very fond,” not just a blunt word. Drift toward the stable positive "
+        "back from “very fond,” more than a blunt word. Drift toward the stable positive "
         "band is easier than climbing. Prefer -1 over clinging high when the window "
         "shows real chill."
     ),
@@ -146,18 +146,18 @@ AFFINITY_MINUS_GUIDANCE: dict[int, str] = {
         "less soft than “care a great deal.”"
     ),
     6: (
-        "Solid disappointment or rough treatment — enough that “like a lot” no longer "
-        "fits. Petty annoyance alone is not enough (stable band), but bigger failure of "
-        "friendship is."
+        "Solid disappointment or rough treatment — enough that “like a lot” stops "
+        "fitting. Petty annoyance alone stays +0 (stable band); a bigger failure of "
+        "friendship counts."
     ),
     5: (
-        "Real friction that cools warmth — not routine disagreement. Need something that "
-        "feels personally off, not merely inconvenient."
+        "Real friction that cools warmth, beyond routine disagreement: something that "
+        "feels personally off, more than merely inconvenient."
     ),
     4: (
         "Something rough that would make “I like them” feel wrong — betrayal of a fair "
         "expectation, mean-spiritedness, or trust damage. Mere disagreement or doing "
-        "something they don't prefer is not enough to leave +4 toward +3."
+        "something they dislike keeps +4."
     ),
     3: (
         "Snubs, rudeness, or awkward friction that make “friendly” feel overstated. "
@@ -165,8 +165,8 @@ AFFINITY_MINUS_GUIDANCE: dict[int, str] = {
     ),
     2: "Coldness, pushback, or small harms. Easy to award; first impressions shift quickly.",
     1: (
-        "Any clear bad signal — dismissiveness, hassle, or sour tone. Feeling-out: don't "
-        "sit on +0 if something happened."
+        "Any clear bad signal — dismissiveness, hassle, or sour tone. Feeling-out: move "
+        "off +0 whenever something happened."
     ),
     0: (
         "Soft negative first impressions — curtness, inconvenience caused, mild distrust. "
@@ -180,9 +180,9 @@ AFFINITY_MINUS_GUIDANCE: dict[int, str] = {
     ),
     -4: (
         "Further confirmation of active dislike — hostility, deceit, harm. Stable negative "
-        "band: need real signals, not minor annoyance alone."
+        "band: needs real signals; minor annoyance alone stays 0."
     ),
-    -5: "Acts that justify colder distance or sharper dislike. Don't tick for trivia.",
+    -5: "Acts that justify colder distance or sharper dislike. Trivia stays 0.",
     -6: (
         "Escalation that deepens strong dislike toward resentment. Prefer stability unless "
         "the window is clearly worse (or better)."
@@ -192,14 +192,14 @@ AFFINITY_MINUS_GUIDANCE: dict[int, str] = {
         "down than to ease up; require clear new harm or poison."
     ),
     -8: (
-        "Atrocity-level or deeply personal worsening that approaches deep hate. Rare; do "
-        "not deepen casually."
+        "Atrocity-level or deeply personal worsening that approaches deep hate. Rare; "
+        "deepen only for grave reasons."
     ),
     -9: (
         "Only conduct that justifies absolute hatred (-10): profound cruelty or "
         "confirmation of irredeemable enmity. Extremely high bar."
     ),
-    -10: "(Impossible — already at MIN. Never emit -1.)",
+    -10: "(Already at the bottom: the change is 0.)",
 }
 
 

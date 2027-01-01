@@ -64,8 +64,8 @@ def build_card_update_prompt(
   about). 3-5: ordinary moments with some personal meaning. 6-8: something new and lasting
   (a fact learned about someone or the world, a plan, a promise, a first meeting). 9-10: big
   events that change things for {agent_name}.
-- Also list each numbered memory's facts. Later {agent_name} will see only these facts, not the
-  memory, so nothing worth remembering may be lost:
+- Also list each numbered memory's facts. Later {agent_name} will see these facts in place of the
+  memory, so they hold everything worth remembering:
   - Go through the memory line by line. For every line that says something new (about a
     person, a place, a plan or the world), write at least one fact. Side remarks count: a
     detail mentioned in passing, in a line about something else, still gets its own fact.
@@ -77,8 +77,8 @@ def build_card_update_prompt(
     who, what, where, when, how many, what job, what plan, what was promised or kept secret.
   - One short sentence per fact, written to {agent_name} as "you", saying who said or did what
     (by name) and to whom; note anything told in secret and who asked you to keep it, and how
-    you felt about it. Skip greetings and filler. Do not invent anything.
-- Reply with ONLY a JSON object (no markdown fences), facts first:
+    you felt about it. Use only what the memory shows.
+- Reply with one raw JSON object, starting with { and ending with }, facts first:
   {{"facts": [one list of fact sentences per memory, in order: {memory_count} lists],
    "importance": [one number per memory, in order: {memory_count} numbers],
    "cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...]}}
@@ -89,12 +89,12 @@ def build_card_update_prompt(
   about). 3-5: ordinary moments with some personal meaning. 6-8: something new and lasting
   (a fact learned about someone or the world, a plan, a promise, a first meeting). 9-10: big
   events that change things for {agent_name}.
-- Reply with ONLY a JSON object (no markdown fences):
+- Reply with one raw JSON object, starting with { and ending with }:
   {{"cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...],
    "importance": [one number per memory, in order: {memory_count} numbers]}}
 """
     else:
-        importance_rules = """- Reply with ONLY a JSON array (no markdown fences). Each item:
+        importance_rules = """- Reply with one raw JSON array, starting with [ and ending with ]. Each item:
   {"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}
 """
     sections = []
@@ -110,19 +110,19 @@ Below are {agent_name}'s latest memories. For each person and place listed, retu
 and an updated paragraph.
 
 Rules:
-- Score changes come from THESE memories only: -2, -1, 0, +1 or +2. Use +2 or -2 only for big
+- Score changes come from these memories: -2, -1, 0, +1 or +2. Save +2 and -2 for big
   events (rescue, betrayal, a major kindness or insult, winning or losing something that mattered).
   Small talk or merely being nearby is 0. For a place, the score is how {agent_name} feels about being there.
 - Judge from {agent_name}'s point of view and personality: what they wanted, what they won or lost.
-- Write the paragraph to {agent_name} as "you" (never by name or as "he" / "she").
+- Write the paragraph to {agent_name} as "you" and "your", as if talking to them directly.
 - A person's paragraph holds how you feel about them AND what you know about them: facts you
   learned (job, where they work, habits, usual order, plans, what they are saving for, what they
   told you or asked you to keep quiet), promises and shared history. Keep what still holds from the
   current paragraph and add what is new; when space is tight, drop small talk first.
 - A place's paragraph: what it is like, what happened there, who you meet there.
-- Someone who did not deal with you in these memories gets 0; still add anything you learned about them.
-- Do not invent people, places or events. At most {max_chars} characters per paragraph.
-- At score 9 never +2, at 10 never +1 or +2; at -9 never -2, at -10 never -1 or -2.
+- Someone you only saw or heard about in these memories gets 0; still add anything you learned about them.
+- Use only the people, places and events in these memories. At most {max_chars} characters per paragraph.
+- Scores stay between -10 and 10: at 9 the most is +1, at 10 the most is 0; at -9 the least is -1, at -10 the least is 0.
 {importance_rules}
 {chr(10).join(sections)}
 
