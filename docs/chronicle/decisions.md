@@ -67,4 +67,9 @@
 - **Jan 1, 2027 (R4 changed):** a relationship's paragraph holds **feelings and facts** about the person, one
   paragraph (Dave). It's a second net for things the memory slots miss; facts may drop out of it, the rounds
   still have them. Pending updates run when a character goes inactive (R6).
+- **Jan 1, 2027: v2 (cards) beats v1 on the same recorded Midway game**, 3 replays each: memory questions
+  72/75 (96%) vs 63/75 (84%); Affinity 2.0 was 64/75. Only the race number still misses (the question
+  never names Kestrel, so her card doesn't show). Never-happened/wasn't-told 24/27 vs 27/27: one real
+  miss (asleep Juno mixed the transfer up with her dad's move), one checker flaw (Pip said "news to me"),
+  one open guess. Cards take about 1,000 tokens of the desk. Cost of the 3 v2 replays: about $0.10.
 
