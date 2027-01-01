@@ -14,6 +14,8 @@ from campaign_rpg_engine.memory_modules.affinity_2 import (
     Affinity2Module,
 )
 from campaign_rpg_engine.memory_modules.base import MemoryModule
+from campaign_rpg_engine.memory_modules.chronicle import DEFAULT_BUDGET as CHRONICLE_DEFAULT_BUDGET
+from campaign_rpg_engine.memory_modules.chronicle import ChronicleModule
 from campaign_rpg_engine.memory_modules.recent_turns import (
     DEFAULT_WINDOW,
     RecentTurnsModule,
@@ -61,6 +63,9 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
         summary_tail=int(cfg.get("summary_tail", AFFINITY2_DEFAULT_SUMMARY_TAIL)),
         char_budget=int(cfg.get("char_budget", AFFINITY2_DEFAULT_CHAR_BUDGET)),
     ),
+    "chronicle": lambda **cfg: ChronicleModule(
+        budget=int(cfg.get("budget", CHRONICLE_DEFAULT_BUDGET)),
+    ),
 }
 
 # Modules that accept the memory-budget / memory-summary-* create-agent flags.
@@ -77,6 +82,7 @@ MODULE_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "rolling_summary": _SUMMARY_KEYS,
     "affinity": _SUMMARY_KEYS,
     "affinity_2": (*_SUMMARY_KEYS, "char_budget"),
+    "chronicle": ("budget",),
 }
 
 
@@ -192,6 +198,8 @@ def format_memory_module_label(module: MemoryModule) -> str:
             f"max={module.max_summary_chars} tail={module.summary_tail} "
             f"budget={module.char_budget}"
         )
+    if isinstance(module, ChronicleModule):
+        return f"memory={module.module_id} budget={module.budget}"
     if isinstance(module, RollingSummaryModule):
         return (
             f"memory={module.module_id} interval={module.summary_interval} "
@@ -243,6 +251,12 @@ def format_memory_modules_list() -> str:
                 "memory-budget N, memory-summary-interval N, memory-summary-max N, "
                 "memory-summary-tail N"
             )
+        elif module_id == "chronicle":
+            desc = (
+                "Chronicle (in development): one memory per round with time, place and who "
+                "was there; recent rounds plus old ones found by search"
+            )
+            flags = "(none yet; config key budget, default 4000 tokens)"
         else:
             desc = "(unknown)"
             flags = "(none)"
