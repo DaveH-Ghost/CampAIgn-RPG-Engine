@@ -393,17 +393,20 @@ class ChronicleModule:
         return "\n".join([self._header(memory), *(f"- {line}" for line in memory.lines)])
 
     def render(self, ctx: MemoryRenderContext) -> str:
-        del ctx
-        if not self._rounds:
-            return ""
-        shown = {id(r) for r in self._rounds if not r.dropped and r.lines}
-        shown |= {id(r) for r in self._lookups()}
-        blocks = [self._format_round(r) for r in self._rounds if id(r) in shown]
+        blocks: list[str] = []
+        if self._rounds:
+            shown = {id(r) for r in self._rounds if not r.dropped and r.lines}
+            shown |= {id(r) for r in self._lookups()}
+            blocks = [self._format_round(r) for r in self._rounds if id(r) in shown]
         if self.cards:
-            blocks.extend(self._card_blocks())
+            area = getattr(ctx, "area", None)
+            present = (
+                {a.id for a in area.agents if a.id != ctx.agent.id} if area else set(self._present)
+            )
+            blocks.extend(self._card_blocks(present))
         return "\n\n".join(blocks)
 
-    def _card_blocks(self) -> list[str]:
+    def _card_blocks(self, present: set[str]) -> list[str]:
         """Places (the 5 most recent, A3), then people present or named in the
         latest round (R1). After the memories, so the cache is disturbed less."""
         with self._lock:
@@ -437,7 +440,7 @@ class ChronicleModule:
                 continue
             name = str(card.get("name") or self._names.get(key, key))
             named = bool(re.search(rf"\b{re.escape(name)}\b", said, re.IGNORECASE))
-            if key in self._present or named:
+            if key in present or named:
                 people.append((name.lower(), f"- {self._card_line(card, name)}"))
         blocks = []
         if place_lines:

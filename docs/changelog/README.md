@@ -8,6 +8,7 @@ Release notes and historical implementation checklists for CampAIgn-RPG-Engine.
 
 ## Unreleased
 
+- Chronicle: cards given at the start (a character's history) show from the first prompt; who is present comes from the room at prompt time.
 - **Chronicle version 2: people and place cards.** Every person the character dealt with and every place they were in gets a score from -10 to +10 and one paragraph (feelings and facts), written by one AI call every 8 rounds and shown after the memories: places always (5 most recent), people when present or named. A pending update also runs when the character goes inactive or leaves the area (`Memory.settle()`, called by `Session.set_agent_inactive` and `Session.transfer_agent`). A failed update never blocks a turn; its rounds go to the next one. `cards=False` is version 1.
 - Fixed: saving a character template with Chronicle turned its text setting (`search`) into a number and failed.
 - **Chronicle searches with a mix of vectors and keywords by default** (`search="mix"`; `"vector"` and `"keyword"` still available). On a replayed Midway game the mix scored 84% against 79% for vectors alone.

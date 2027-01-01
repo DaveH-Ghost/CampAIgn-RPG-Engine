@@ -343,3 +343,13 @@ def test_template_config_keeps_text_and_switch_settings():
 
     module = create_module("chronicle", budget=3000, search="keyword", cards=False)
     assert export_module_config(module) == {"budget": 3000, "search": "keyword", "cards": False}
+
+
+def test_cards_show_before_any_memory():
+    """Cards given at the start (a character's history) show on the first prompt."""
+    session, explorer, pip, ottilie = _scene()
+    module = _module(session, pip)
+    state = module.export_state()
+    state["card_data"] = {ottilie: {"name": "Ottilie", "score": 5, "summary": "Your boss."}}
+    module.restore_state(state)
+    assert _desk(session, pip) == "People:\n- You have warm feelings toward Ottilie (5): Your boss."
