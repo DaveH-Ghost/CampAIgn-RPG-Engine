@@ -206,3 +206,16 @@ def test_memory_survives_save_and_load():
 def test_budget_must_be_sensible():
     with pytest.raises(ValueError):
         chron.ChronicleModule(budget=10)
+
+
+def test_search_uses_the_latest_round_and_object_zones_read_plainly():
+    module = chron.ChronicleModule(budget=4000)
+    module._rounds = [
+        chron.ChronicleRound(round=1, clock=None, area="Park", lines=["Race talk, lots of it."]),
+        chron.ChronicleRound(
+            round=2, clock=None, area="Bench", lines=["A friend asks: what's your dad's job?"]
+        ),
+    ]
+    query = module._query_text()
+    assert "dad's job" in query and "Race talk" not in query
+    assert chron._zone(("area:cafe", "object:obj_table_3_01")) == "table 3"

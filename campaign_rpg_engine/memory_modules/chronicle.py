@@ -136,7 +136,16 @@ def time_label(clock: int | None, now: int | None, round_number: int | None) -> 
 def _zone(zones: tuple[str, ...]) -> str:
     """The zone for the place stamp (A4): a named zone, not the whole-area one."""
     named = [z for z in zones if not z.startswith("area:")]
-    return named[0] if named else ""
+    if not named:
+        return ""
+    return _object_label(named[0].removeprefix("object:"))
+
+
+def _object_label(object_id: str) -> str:
+    """ "obj_table_3_01" -> "table 3": object zones are named by their object's id
+    (memory isn't told object names)."""
+    text = re.sub(r"_\d+$", "", object_id.removeprefix("obj_"))
+    return text.replace("_", " ")
 
 
 def _unit(vector: list[float]) -> list[float]:
@@ -312,12 +321,13 @@ class ChronicleModule:
         return "\n\n".join(blocks)
 
     def _query_text(self) -> str:
-        recent = [r for r in self._rounds if not r.dropped][-2:]
+        """ "Now" for search (S2): the latest round, the place and who's there."""
+        latest = next((r for r in reversed(self._rounds) if r.lines), None)
+        if latest is None:
+            return ""
         names = sorted(self._names.get(i, i) for i in self._present)
-        parts = [r.area + (f" {r.zone}" if r.zone else "") for r in recent[-1:]]
-        parts += names
-        parts += [line for r in recent for line in r.lines]
-        return "\n".join(parts)
+        place = latest.area + (f" {latest.zone}" if latest.zone else "")
+        return "\n".join([place, *names, *latest.lines])
 
     def _lookups(self) -> list[ChronicleRound]:
         """Old rounds brought back by fit with now, each with its neighbours (M7),
