@@ -69,6 +69,9 @@ def build_card_update_prompt(
   - Go through the memory line by line. For every line that says something new (about a
     person, a place, a plan or the world), write at least one fact. Side remarks count: a
     detail mentioned in passing, in a line about something else, still gets its own fact.
+  - Facts learned about people: anything said about a person, by them or by someone else (who
+    they are, what they do, where they work or live, their family, habits, plans, anything that
+    identifies them), gets its own fact naming that person, even if it came up in passing.
   - Every number, name, job, workplace, place, day and time mentioned must appear in a fact.
   - Someone who reads only your facts must be able to answer any question about this memory:
     who, what, where, when, how many, what job, what plan, what was promised or kept secret.
