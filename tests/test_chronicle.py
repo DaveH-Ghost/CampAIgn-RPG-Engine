@@ -423,3 +423,12 @@ def test_qwen3_search_text_gets_the_task_line(monkeypatch):
     assert text.startswith("Instruct: ") and text.endswith("Hi.")
     monkeypatch.setattr("campaign_rpg_engine.llm.client.resolve_embed_model", lambda: "other-embed")
     assert not module._embed_query().startswith("Instruct:")
+
+
+def test_vector_search_text_leaves_out_place_and_names():
+    module = chron.ChronicleModule()
+    module._rounds = [chron.ChronicleRound(round=1, clock=None, area="cafe", lines=["Hi there."])]
+    module._names, module._present = {"a1": "Ottilie"}, {"a1"}
+    assert "Ottilie" in module._query_text() and "cafe" in module._query_text()
+    text = module._embed_query()
+    assert "Ottilie" not in text and "cafe" not in text and text.endswith("Hi there.")
