@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from campaign_rpg_engine.area import create_initial_area
 from campaign_rpg_engine.area_edit import create_agent_from_args
@@ -26,7 +28,7 @@ def _fake_cards(monkeypatch):
     """No network: a card update gives everyone +1 and a note naming who wrote it."""
     CARD_CALLS.clear()
 
-    def fake(*, agent_name, memories, cards, **_kw):
+    def fake(*, agent_name, memories, cards, memory_count=0, **_kw):
         CARD_CALLS.append({"agent": agent_name, "memories": memories, "cards": cards})
         return [
             {
@@ -36,7 +38,7 @@ def _fake_cards(monkeypatch):
                 "summary": f"note by {agent_name}",
             }
             for c in cards
-        ]
+        ], [min(10, n) for n in range(1, memory_count + 1)]
 
     monkeypatch.setattr("campaign_rpg_engine.llm.chronicle_update.generate_card_updates", fake)
 
@@ -423,3 +425,27 @@ def test_qwen3_search_text_gets_the_task_line(monkeypatch):
     assert text.startswith("Instruct: ") and text.endswith("Hi.")
     monkeypatch.setattr("campaign_rpg_engine.llm.client.resolve_embed_model", lambda: "other-embed")
     assert not module._embed_query().startswith("Instruct:")
+
+
+def test_card_update_rates_each_memory():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _talk_rounds(session, ids, 3)
+    module = _module(session, pip)
+    module.settle()
+    module.ensure_ready_for_turn()
+    rated = [r.importance for r in module.rounds() if r.carded]
+    assert rated and rated == list(range(1, len(rated) + 1))
+    assert "Memory 1: " in CARD_CALLS[-1]["memories"]
+    back = chron.ChronicleRound.from_dict(module.rounds()[0].to_dict())
+    assert back.importance == 1
+
+
+def test_card_reply_split():
+    from campaign_rpg_engine.llm.chronicle_update import split_card_reply
+
+    cards = '[{"agent_id": "a", "delta": 0, "summary": "x"}]'
+    assert split_card_reply(cards, 2) == (cards, None)  # a plain array: cards only
+    rows, imp = split_card_reply('{"cards": ' + cards + ', "importance": [3, 12]}', 2)
+    assert json.loads(rows)[0]["agent_id"] == "a" and imp == [3, 10]
+    assert split_card_reply('{"cards": ' + cards + ', "importance": [3]}', 2)[1] is None

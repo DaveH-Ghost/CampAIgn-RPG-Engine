@@ -110,6 +110,8 @@ class ChronicleRound:
     """Ids of people who acted here or whom the character dealt with (card update)."""
     carded: bool = False
     """Already sent to a card update."""
+    importance: int | None = None
+    """1-10 from the card update (Jan 1 2027, measured, not used yet); None until rated."""
 
     @property
     def place(self) -> str:
@@ -134,6 +136,8 @@ class ChronicleRound:
             data["people"] = list(self.people)
         if self.carded:
             data["carded"] = True
+        if self.importance is not None:
+            data["importance"] = self.importance
         return data
 
     @classmethod
@@ -149,6 +153,7 @@ class ChronicleRound:
             vector=_unpack(data.get("vector")),
             people=list(data.get("people") or []),
             carded=bool(data.get("carded")),
+            importance=data.get("importance"),
         )
 
 
@@ -545,7 +550,9 @@ class ChronicleModule:
                         "summary": str(card.get("summary") or ""),
                     }
                 )
-        memories = "\n\n".join(self._format_round(r) for r in pending)
+        memories = "\n\n".join(
+            f"Memory {n}: {self._format_round(r)}" for n, r in enumerate(pending, 1)
+        )
         for memory in pending:
             memory.carded = True
         snapshot = ConsolidationSnapshot(
@@ -566,7 +573,7 @@ class ChronicleModule:
             thread_name="chronicle-cards",
         )
 
-    def _run_cards(self, snapshot: ConsolidationSnapshot) -> list[dict[str, Any]] | None:
+    def _run_cards(self, snapshot: ConsolidationSnapshot):
         from campaign_rpg_engine.llm.chronicle_update import generate_card_updates
 
         try:
@@ -579,17 +586,21 @@ class ChronicleModule:
                 personality=str(self._owner.get("personality") or ""),
                 appearance=str(self._owner.get("appearance") or ""),
                 other_agents=[tuple(o) for o in self._owner.get("others") or []],
+                memory_count=len(snapshot.extra["rounds"]),
             )
         except Exception as exc:  # noqa: BLE001 - a failed memory call never breaks the game
             logger.warning("Chronicle card update failed; will retry later: %s", exc)
             return None
 
-    def _apply_cards(self, updates: list[dict[str, Any]] | None, snapshot) -> None:
+    def _apply_cards(self, result, snapshot) -> None:
         with self._lock:
-            if updates is None:  # failed: the rounds go to the next update
+            if result is None:  # failed: the rounds go to the next update
                 for memory in snapshot.extra["rounds"]:
                     memory.carded = False
                 return
+            updates, importance = result
+            for memory, value in zip(snapshot.extra["rounds"], importance or [], strict=False):
+                memory.importance = value
             for row in updates:
                 key = str(row["agent_id"])
                 card = self._cards.setdefault(key, {"score": 0, "summary": ""})

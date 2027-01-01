@@ -4,6 +4,9 @@ Each card is a score from -10 to +10 and one paragraph. A person's paragraph hol
 how the character feels about them *and* what they know about them (R4, changed
 Jan 1): a second net for facts the memory slots miss. Reuses Affinity 2.0's
 score ladder and reply checker.
+
+The same call rates each memory's importance from 1 to 10 (Jan 1 2027, measured
+first, not used by the desk yet): how much the character would care to remember it.
 """
 
 from __future__ import annotations
@@ -12,7 +15,10 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from campaign_rpg_engine.llm.affinity_update import parse_and_validate_affinity_updates
+from campaign_rpg_engine.llm.affinity_update import (
+    _extract_json_array,
+    parse_and_validate_affinity_updates,
+)
 from campaign_rpg_engine.llm.client import get_text_completion
 from campaign_rpg_engine.llm.memory_summary import format_consolidation_identity_preamble
 from campaign_rpg_engine.log_utils import log_turn
@@ -30,6 +36,7 @@ def build_card_update_prompt(
     personality: str = "",
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
+    memory_count: int = 0,
 ) -> str:
     people: list[str] = []
     places: list[str] = []
@@ -49,6 +56,20 @@ def build_card_update_prompt(
     identity = format_consolidation_identity_preamble(
         personality=personality, appearance=appearance, other_agents=other_agents
     )
+    if memory_count:
+        importance_rules = f"""- Also rate each numbered memory's importance from 1 to 10: how much {agent_name} would
+  care to remember it later. 1-2: routine (small talk, greetings, chores done again, moving
+  about). 3-5: ordinary moments with some personal meaning. 6-8: something new and lasting
+  (a fact learned about someone or the world, a plan, a promise, a first meeting). 9-10: big
+  events that change things for {agent_name}.
+- Reply with ONLY a JSON object (no markdown fences):
+  {{"cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...],
+   "importance": [one number per memory, in order: {memory_count} numbers]}}
+"""
+    else:
+        importance_rules = """- Reply with ONLY a JSON array (no markdown fences). Each item:
+  {"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}
+"""
     sections = []
     if people:
         sections.append("People:\n\n" + "\n\n".join(people))
@@ -75,9 +96,7 @@ Rules:
 - Someone who did not deal with you in these memories gets 0; still add anything you learned about them.
 - Do not invent people, places or events. At most {max_chars} characters per paragraph.
 - At score 9 never +2, at 10 never +1 or +2; at -9 never -2, at -10 never -1 or -2.
-- Reply with ONLY a JSON array (no markdown fences). Each item:
-  {{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}
-
+{importance_rules}
 {chr(10).join(sections)}
 
 Memories:
@@ -95,10 +114,13 @@ def generate_card_updates(
     personality: str = "",
     appearance: str = "",
     other_agents: Sequence[tuple[str, str]] = (),
-) -> list[dict[str, Any]]:
-    """Ask the model for every card's change. Raises on a bad reply."""
+    memory_count: int = 0,
+) -> tuple[list[dict[str, Any]], list[int] | None]:
+    """Ask the model for every card's change, and each memory's importance when
+    *memory_count* is given. Raises on a bad card reply; a bad or missing importance
+    list gives None (it never fails the update)."""
     if not cards:
-        return []
+        return [], None
     prompt = build_card_update_prompt(
         agent_name=agent_name,
         memories=memories,
@@ -107,13 +129,15 @@ def generate_card_updates(
         personality=personality,
         appearance=appearance,
         other_agents=other_agents,
+        memory_count=memory_count,
     )
     response = get_text_completion(prompt, temperature=0.2)
     raw = str(response.parsed).strip()
     if not raw:
         raise RuntimeError("LLM returned an empty card update")
+    card_rows, importance = split_card_reply(raw, memory_count)
     updates = parse_and_validate_affinity_updates(
-        raw, candidates=cards, max_summary_chars=max_chars, allow_double_delta=True
+        card_rows, candidates=cards, max_summary_chars=max_chars, allow_double_delta=True
     )
     tokens = None
     if response.total_tokens is not None:
@@ -127,7 +151,33 @@ def generate_card_updates(
         phase="memory_chronicle_cards",
         prompt=prompt,
         raw_output=response.raw_response,
-        result=json.dumps(updates),
+        result=json.dumps({"cards": updates, "importance": importance}),
         tokens=tokens,
     )
-    return updates
+    return updates, importance
+
+
+def split_card_reply(raw: str, memory_count: int) -> tuple[str, list[int] | None]:
+    """The card rows (as JSON text for the card checker) and the importance list.
+    A plain array is cards only. Importance must be *memory_count* whole numbers;
+    each is kept within 1-10, and anything else gives None."""
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`").removeprefix("json").strip()
+    start = min((i for i in (cleaned.find("{"), cleaned.find("[")) if i >= 0), default=-1)
+    if start < 0 or cleaned[start] == "[":
+        return raw, None
+    try:
+        data = json.loads(cleaned[start : cleaned.rfind("}") + 1])
+    except json.JSONDecodeError:
+        return json.dumps(_extract_json_array(raw)), None
+    if not isinstance(data, dict):
+        return raw, None
+    cards = json.dumps(data.get("cards") or [])
+    values = data.get("importance")
+    if not isinstance(values, list) or len(values) != memory_count:
+        return cards, None
+    try:
+        return cards, [max(1, min(10, int(v))) for v in values]
+    except (TypeError, ValueError):
+        return cards, None
