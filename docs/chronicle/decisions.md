@@ -73,3 +73,7 @@
   miss (asleep Juno mixed the transfer up with her dad's move), one checker flaw (Pip said "news to me"),
   one open guess. Cards take about 1,000 tokens of the desk. Cost of the 3 v2 replays: about $0.10.
 
+- **Jan 1, 2027: vectors halved to 128 numbers and packed** (Dave): stored as 4-byte numbers (array "f")
+  instead of a Python list, saved as base64. Same recorded Midway game, one replay each: Juno's memory at
+  the end 537 KB → 192 KB RAM (vectors 371 KB → 27 KB), save 179 KB → 102 KB; memory questions 11/13 both,
+  prompt size the same. Older saves with 256-number lists still load (cut and scaled again).

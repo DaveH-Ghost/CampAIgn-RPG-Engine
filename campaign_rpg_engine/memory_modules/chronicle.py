@@ -20,10 +20,13 @@ places always (the 5 most recent), people when present or named in the latest ro
 
 from __future__ import annotations
 
+import base64
 import logging
 import math
 import re
+import struct
 import threading
+from array import array
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -55,8 +58,9 @@ LOOKUP_SHARE = 4
 """Lookups get up to a quarter of the budget; recent rounds the rest (M5)."""
 WITH_ROUNDS = 3
 """Someone is "with" the character after dealing with them in the last 3 rounds (M6)."""
-VECTOR_SIZE = 256
-"""Vectors are cut to 256 numbers (qwen3 embeddings keep their meaning when cut; S1)."""
+VECTOR_SIZE = 128
+"""Vectors are cut to 128 numbers (qwen3 embeddings keep their meaning when cut; S1).
+Was 256 until Jan 1 2027: halved for RAM and save size (Dave)."""
 LEFT_OUT_KINDS = frozenset({"move", "talking", "listen"})
 """Witnessed kinds that make no memory (M3): moving about, "A is talking to B",
 "A listens to B"."""
@@ -94,7 +98,8 @@ class ChronicleRound:
     with_names: list[str] = field(default_factory=list)
     lines: list[str] = field(default_factory=list)
     dropped: bool = False
-    vector: list[float] | None = None
+    vector: array | None = None
+    """Packed 4-byte numbers (array "f"): a Python list of floats takes ~8x the RAM."""
     people: list[str] = field(default_factory=list)
     """Ids of people who acted here or whom the character dealt with (card update)."""
     carded: bool = False
@@ -118,7 +123,7 @@ class ChronicleRound:
         if self.dropped:
             data["dropped"] = True
         if self.vector is not None:
-            data["vector"] = [round(x, 5) for x in self.vector]
+            data["vector"] = _pack(self.vector)
         if self.people:
             data["people"] = list(self.people)
         if self.carded:
@@ -135,7 +140,7 @@ class ChronicleRound:
             with_names=list(data.get("with") or []),
             lines=list(data.get("lines") or []),
             dropped=bool(data.get("dropped")),
-            vector=list(data["vector"]) if data.get("vector") else None,
+            vector=_unpack(data.get("vector")),
             people=list(data.get("people") or []),
             carded=bool(data.get("carded")),
         )
@@ -179,14 +184,32 @@ def _object_label(object_id: str) -> str:
     return text.replace("_", " ")
 
 
-def _unit(vector: list[float]) -> list[float]:
+def _unit(vector) -> array:
+    """Cut to VECTOR_SIZE and scale to length 1, packed as 4-byte numbers."""
     cut = [float(x) for x in vector[:VECTOR_SIZE]]
     norm = math.sqrt(sum(x * x for x in cut)) or 1.0
-    return [x / norm for x in cut]
+    return array("f", (x / norm for x in cut))
 
 
-def _cosine(a: list[float], b: list[float]) -> float:
+def _cosine(a, b) -> float:
     return sum(x * y for x, y in zip(a, b, strict=False))
+
+
+def _pack(vector: array) -> str:
+    """Save form: the 4-byte numbers, little-endian, as base64 text."""
+    return base64.b64encode(struct.pack(f"<{len(vector)}f", *vector)).decode("ascii")
+
+
+def _unpack(saved: Any) -> array | None:
+    """Load a saved vector: base64 text, or a list of numbers from older saves
+    (those were 256 long: cut and scaled again so they match new queries)."""
+    if not saved:
+        return None
+    if isinstance(saved, str):
+        raw = base64.b64decode(saved)
+        vector = array("f", struct.unpack(f"<{len(raw) // 4}f", raw))
+        return vector if len(vector) <= VECTOR_SIZE else _unit(vector)
+    return _unit(saved)
 
 
 def _words(text: str) -> set[str]:

@@ -353,3 +353,25 @@ def test_cards_show_before_any_memory():
     state["card_data"] = {ottilie: {"name": "Ottilie", "score": 5, "summary": "Your boss."}}
     module.restore_state(state)
     assert _desk(session, pip) == "People:\n- You have warm feelings toward Ottilie (5): Your boss."
+
+
+def test_vectors_are_packed_halved_and_saved_small():
+    from array import array
+
+    v = chron._unit([3.0, 4.0] + [0.0] * 300)
+    assert isinstance(v, array) and len(v) == chron.VECTOR_SIZE == 128
+    assert abs(v[0] - 0.6) < 1e-6 and abs(v[1] - 0.8) < 1e-6
+    memory = chron.ChronicleRound(round=1, clock=None, area="cafe", lines=["hi"], vector=v)
+    saved = memory.to_dict()["vector"]
+    assert isinstance(saved, str) and len(saved) < 700  # 128 numbers as base64
+    back = chron.ChronicleRound.from_dict(memory.to_dict()).vector
+    assert isinstance(back, array) and list(back) == list(v)
+
+
+def test_old_saves_with_256_number_vectors_still_load():
+    old = [0.0] * 256
+    old[0], old[200] = 0.6, 0.8  # unit length at 256, not once cut to 128
+    loaded = chron.ChronicleRound.from_dict(
+        {"round": 1, "clock": None, "area": "cafe", "lines": ["hi"], "vector": old}
+    ).vector
+    assert len(loaded) == 128 and abs(loaded[0] - 1.0) < 1e-6  # cut, then scaled again
