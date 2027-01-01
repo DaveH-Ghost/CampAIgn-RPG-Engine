@@ -77,3 +77,9 @@
   instead of a Python list, saved as base64. Same recorded Midway game, one replay each: Juno's memory at
   the end 537 KB → 192 KB RAM (vectors 371 KB → 27 KB), save 179 KB → 102 KB; memory questions 11/13 both,
   prompt size the same. Older saves with 256-number lists still load (cut and scaled again).
+- **Jan 1, 2027: search fixes, one replay each on the same Midway game** (steps 3 and 4 twice), graded on a
+  curve (how far the answer memory sits above the average memory): (1) a lookup hit goes in before its
+  neighbours; (2) keyword search scored with BM25; (3) Qwen3 search text gets its task line:
+  memory 25/25 and 24/25, answer stands out at median 1.55 (was 1.24), 14/25 answers at 1.5 or more
+  (was 7/25) while keeping 5% of old memories. (4) Leaving place and names out of the vector search text made
+  it worse (1.39, 12/25) and was undone: in Midway the fact usually comes from the same people.
