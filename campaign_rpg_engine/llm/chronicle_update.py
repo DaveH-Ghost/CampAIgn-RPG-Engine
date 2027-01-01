@@ -64,16 +64,21 @@ def build_card_update_prompt(
   about). 3-5: ordinary moments with some personal meaning. 6-8: something new and lasting
   (a fact learned about someone or the world, a plan, a promise, a first meeting). 9-10: big
   events that change things for {agent_name}.
-- Also list each numbered memory's facts: later {agent_name} will see only these facts, not the
-  memory, so keep everything worth remembering. One short sentence per fact, written to
-  {agent_name} as "you": who said or did what (by name) and to whom; names, numbers, places, days
-  and times; jobs, habits, plans, promises; anything told in secret (and who asked you to keep
-  it); and how you felt about it. Keep small details someone mentioned in passing. Skip
-  greetings and filler; a routine memory may have just one fact. Do not invent anything.
-- Reply with ONLY a JSON object (no markdown fences):
-  {{"cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...],
+- Also list each numbered memory's facts. Later {agent_name} will see only these facts, not the
+  memory, so nothing worth remembering may be lost:
+  - Go through the memory line by line. For every line that says something new (about a
+    person, a place, a plan or the world), write at least one fact. Side remarks count: a
+    detail mentioned in passing, in a line about something else, still gets its own fact.
+  - Every number, name, job, workplace, place, day and time mentioned must appear in a fact.
+  - Someone who reads only your facts must be able to answer any question about this memory:
+    who, what, where, when, how many, what job, what plan, what was promised or kept secret.
+  - One short sentence per fact, written to {agent_name} as "you", saying who said or did what
+    (by name) and to whom; note anything told in secret and who asked you to keep it, and how
+    you felt about it. Skip greetings and filler. Do not invent anything.
+- Reply with ONLY a JSON object (no markdown fences), facts first:
+  {{"facts": [one list of fact sentences per memory, in order: {memory_count} lists],
    "importance": [one number per memory, in order: {memory_count} numbers],
-   "facts": [one list of fact sentences per memory, in order: {memory_count} lists]}}
+   "cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...]}}
 """
     elif memory_count:
         importance_rules = f"""- Also rate each numbered memory's importance from 1 to 10: how much {agent_name} would
