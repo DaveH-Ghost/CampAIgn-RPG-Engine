@@ -177,12 +177,34 @@ def _keyword_scores(query: str, corpus: list[str], rounds: list[ChronicleRound])
     return [sum(weight(w) for w in want & _words(r.body())) for r in rounds]
 
 
+RANK_MIX_K = 60
+"""The usual constant for reciprocal rank fusion: keeps the top few ranks from
+swamping the rest."""
+
+
+def _rank_mix(*score_lists: list[float]) -> list[float]:
+    """Reciprocal rank fusion: each list ranks the rounds, and a round scores
+    1/(K + rank) in every list that found it (a keyword score of 0 found nothing).
+    Ranks, not raw scores, so vector and keyword scales need no weight between them."""
+    mixed = [0.0] * len(score_lists[0])
+    for scores in score_lists:
+        order = sorted((i for i, s in enumerate(scores) if s > 0), key=lambda i: -scores[i])
+        for rank, i in enumerate(order, 1):
+            mixed[i] += 1.0 / (RANK_MIX_K + rank)
+    return mixed
+
+
+SEARCH_MODES = ("vector", "keyword", "mix")
+
+
 @dataclass
 class ChronicleModule:
     """Chronicle v1 (see the module docstring)."""
 
     module_id: str = "chronicle"
     budget: int = DEFAULT_BUDGET
+    search: str = "vector"
+    """ "vector" (S1), "keyword" (S3) or "mix" (both, by rank; being tested)."""
 
     _rounds: list[ChronicleRound] = field(default_factory=list, repr=False)
     _total_turns: int = field(default=0, repr=False)
@@ -195,6 +217,8 @@ class ChronicleModule:
 
     def __post_init__(self) -> None:
         validate_budget(self.budget)
+        if self.search not in SEARCH_MODES:
+            raise ValueError(f"Chronicle search must be one of {', '.join(SEARCH_MODES)}.")
 
     # -- recording -------------------------------------------------------------
 
@@ -370,9 +394,13 @@ class ChronicleModule:
         except Exception as exc:  # noqa: BLE001 - a failed memory call never breaks the game (21)
             logger.warning("Chronicle search fell back to keywords: %s", exc)
             vectors = None
-        if vectors is not None:
-            return [_cosine(vectors, r.vector) if r.vector else 0.0 for r in rounds]
-        return _keyword_scores(query, [r.body() for r in self._rounds if r.lines], rounds)
+        keyword = _keyword_scores(query, [r.body() for r in self._rounds if r.lines], rounds)
+        if vectors is None or self.search == "keyword":
+            return keyword
+        vector = [_cosine(vectors, r.vector) if r.vector else 0.0 for r in rounds]
+        if self.search == "mix":
+            return _rank_mix(vector, keyword)
+        return vector
 
     def _vectors(self, rounds: list[ChronicleRound], query: str) -> list[float] | None:
         """Embed rounds that have no vector yet and the query, in one call. Returns
@@ -414,6 +442,7 @@ class ChronicleModule:
     def export_state(self) -> dict[str, Any]:
         return {
             "budget": self.budget,
+            "search": self.search,
             "total_turns": self._total_turns,
             "now_clock": self._now_clock,
             "rounds": [r.to_dict() for r in self._rounds],
@@ -425,6 +454,7 @@ class ChronicleModule:
     def restore_state(self, data: dict[str, Any]) -> None:
         self.budget = int(data.get("budget", DEFAULT_BUDGET))
         validate_budget(self.budget)
+        self.search = str(data.get("search", "vector"))
         self._total_turns = int(data.get("total_turns", 0))
         self._now_clock = data.get("now_clock")
         self._rounds = [ChronicleRound.from_dict(r) for r in data.get("rounds", [])]

@@ -219,3 +219,11 @@ def test_search_uses_the_latest_round_and_object_zones_read_plainly():
     query = module._query_text()
     assert "dad's job" in query and "Race talk" not in query
     assert chron._zone(("area:cafe", "object:obj_table_3_01")) == "table 3"
+
+
+def test_mixed_search_ranks_by_both_lists():
+    # Round 0 is found by both lists; round 1 tops vectors only; round 2 tops keywords only.
+    mixed = chron._rank_mix([0.8, 0.9, 0.0], [2.0, 0.0, 3.0])
+    assert mixed[0] > mixed[1] and mixed[0] > mixed[2]
+    with pytest.raises(ValueError):
+        chron.ChronicleModule(search="magic")

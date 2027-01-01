@@ -65,6 +65,7 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
     ),
     "chronicle": lambda **cfg: ChronicleModule(
         budget=int(cfg.get("budget", CHRONICLE_DEFAULT_BUDGET)),
+        search=str(cfg.get("search", "vector")),
     ),
 }
 
@@ -82,7 +83,7 @@ MODULE_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "rolling_summary": _SUMMARY_KEYS,
     "affinity": _SUMMARY_KEYS,
     "affinity_2": (*_SUMMARY_KEYS, "char_budget"),
-    "chronicle": ("budget",),
+    "chronicle": ("budget", "search"),
 }
 
 
