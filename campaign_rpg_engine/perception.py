@@ -38,7 +38,7 @@ PASSIVE_VISION_LOOK_RULE = "Detail marked [?] can be examined with look."
 PASSIVE_VISION_FAR_RULE = (
     "Actions marked [far] are out of reach this turn. Prefer move toward that object "
     "so you can speak or emote while approaching; interact on a [far] action still "
-    "walks you closer but may not finish the action this turn."
+    "walks you closer and may need another turn to finish the action."
 )
 PASSIVE_VISION_NO_LOOK_TARGETS = (
     "There are currently no objects you have not looked at and "

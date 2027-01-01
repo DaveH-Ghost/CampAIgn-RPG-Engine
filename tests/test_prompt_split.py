@@ -80,7 +80,7 @@ def test_system_holds_rules_and_character_user_holds_memory_and_vision():
     order = [
         system.index("Compound turn order"),
         system.index("You may move to"),
-        system.index("JSON only (no markdown):"),
+        system.index("Raw JSON only:"),
         system.index("You are in "),
         system.index("You are Explorer."),
     ]
