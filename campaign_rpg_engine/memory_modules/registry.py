@@ -66,6 +66,7 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
     "chronicle": lambda **cfg: ChronicleModule(
         budget=int(cfg.get("budget", CHRONICLE_DEFAULT_BUDGET)),
         search=str(cfg.get("search", "mix")),
+        cards=str(cfg.get("cards", True)).lower() not in ("false", "0", "off", "no"),
     ),
 }
 
@@ -83,14 +84,20 @@ MODULE_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "rolling_summary": _SUMMARY_KEYS,
     "affinity": _SUMMARY_KEYS,
     "affinity_2": (*_SUMMARY_KEYS, "char_budget"),
-    "chronicle": ("budget", "search"),
+    "chronicle": ("budget", "search", "cards"),
 }
 
 
-def export_module_config(module: MemoryModule) -> dict[str, int]:
-    """A module's settings as ``create_module`` config (empty for unknown modules)."""
+def export_module_config(module: MemoryModule) -> dict[str, int | str | bool]:
+    """A module's settings as ``create_module`` config (empty for unknown modules).
+    Numbers stay numbers; text and on/off settings (Chronicle's search, cards) as is."""
     keys = MODULE_CONFIG_KEYS.get(getattr(module, "module_id", ""), ())
-    return {key: int(getattr(module, key)) for key in keys if hasattr(module, key)}
+    out: dict[str, int | str | bool] = {}
+    for key in keys:
+        if hasattr(module, key):
+            value = getattr(module, key)
+            out[key] = value if isinstance(value, (str, bool)) else int(value)
+    return out
 
 
 def default_module_id() -> str:

@@ -7,7 +7,15 @@ batch (M5, oldest first for v1). Dropped rounds can come back by search: one
 vector per round (S1, S2b), keyword overlap when the provider has no embedding
 model (S3), each hit bringing its nearest neighbour before and after in a
 different spot (M7). Everything is shown in time order with a relative day word
-worked out fresh (T1, T2). No AI writer (C2). Relationships and areas come in v2.
+worked out fresh (T1, T2). No AI writer for memories (C2).
+
+Version 2 adds cards (R1-R6, A1-A3): every person the character dealt with and every
+place they were in gets a score from -10 to +10 and one paragraph, written by one AI
+call every 8 rounds. A person's paragraph holds feelings *and* facts (R4, Jan 1), a
+second net for what the memory slots miss. A pending update also runs when the
+character goes inactive or leaves the area (R6). Cards sit after the memories:
+places always (the 5 most recent), people when present or named in the latest round.
+``cards=False`` is version 1.
 """
 
 from __future__ import annotations
@@ -15,16 +23,22 @@ from __future__ import annotations
 import logging
 import math
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
 from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID
+from campaign_rpg_engine.memory_modules.affinity_ladder import clamp_affinity, format_affinity_tag
 from campaign_rpg_engine.memory_modules.base import (
     MemoryObserveContext,
     MemoryRecordContext,
     MemoryRenderContext,
     MemoryStamp,
     WitnessedEvent,
+)
+from campaign_rpg_engine.memory_modules.consolidation_runner import (
+    ConsolidationRunner,
+    ConsolidationSnapshot,
 )
 from campaign_rpg_engine.turn_record import TurnRecord
 from campaign_rpg_engine.world_clock import SECONDS_PER_DAY
@@ -47,6 +61,13 @@ LEFT_OUT_KINDS = frozenset({"move", "talking", "listen"})
 """Witnessed kinds that make no memory (M3): moving about, "A is talking to B",
 "A listens to B"."""
 LEFT_OUT_OWN_KINDS = frozenset({"move"})
+CARD_EVERY = 8
+"""Rounds between card updates (R2)."""
+CARD_MAX_CHARS = 500
+"""Longest card paragraph."""
+PLACES_SHOWN = 5
+"""Most recent places with a card on the desk (A3)."""
+PLACE_PREFIX = "place:"
 _YOU = re.compile(r"\byou\b", re.IGNORECASE)
 _WORD = re.compile(r"[^\W_]{3,}", re.UNICODE)
 
@@ -74,6 +95,10 @@ class ChronicleRound:
     lines: list[str] = field(default_factory=list)
     dropped: bool = False
     vector: list[float] | None = None
+    people: list[str] = field(default_factory=list)
+    """Ids of people who acted here or whom the character dealt with (card update)."""
+    carded: bool = False
+    """Already sent to a card update."""
 
     @property
     def place(self) -> str:
@@ -94,6 +119,10 @@ class ChronicleRound:
             data["dropped"] = True
         if self.vector is not None:
             data["vector"] = [round(x, 5) for x in self.vector]
+        if self.people:
+            data["people"] = list(self.people)
+        if self.carded:
+            data["carded"] = True
         return data
 
     @classmethod
@@ -107,6 +136,8 @@ class ChronicleRound:
             lines=list(data.get("lines") or []),
             dropped=bool(data.get("dropped")),
             vector=list(data["vector"]) if data.get("vector") else None,
+            people=list(data.get("people") or []),
+            carded=bool(data.get("carded")),
         )
 
 
@@ -199,13 +230,15 @@ SEARCH_MODES = ("vector", "keyword", "mix")
 
 @dataclass
 class ChronicleModule:
-    """Chronicle v1 (see the module docstring)."""
+    """Chronicle (see the module docstring)."""
 
     module_id: str = "chronicle"
     budget: int = DEFAULT_BUDGET
     search: str = "mix"
     """ "mix" (default: vectors and keywords by rank; Jan 1 replay: Midway 84% vs 79% for
     vectors alone), "vector" (S1) or "keyword" (S3)."""
+    cards: bool = True
+    """Version 2's people and place cards; False is version 1."""
 
     _rounds: list[ChronicleRound] = field(default_factory=list, repr=False)
     _total_turns: int = field(default=0, repr=False)
@@ -215,6 +248,13 @@ class ChronicleModule:
     _names: dict[str, str] = field(default_factory=dict, repr=False)
     _present: set[str] = field(default_factory=set, repr=False)
     _query_cache: tuple[str, list[float] | None] | None = field(default=None, repr=False)
+    _cards: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
+    """Card key (person id, or "place:<area>") -> name, score, summary."""
+    _owner: dict[str, Any] = field(default_factory=dict, repr=False)
+    _runner: ConsolidationRunner = field(
+        default_factory=ConsolidationRunner, repr=False, compare=False
+    )
+    _lock: Any = field(default_factory=threading.RLock, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         validate_budget(self.budget)
@@ -248,6 +288,9 @@ class ChronicleModule:
             return
         done.with_names = self._with_names(done)
         self._drop_old()
+        pending = self._pending_rounds()
+        if self.cards and len(pending) >= CARD_EVERY and self._runner.state != "running":
+            self._start_cards(pending)
 
     def _with_names(self, current: ChronicleRound, *, prune: bool = True) -> list[str]:
         """People dealt with in the last 3 rounds here, still present (M6).
@@ -272,9 +315,21 @@ class ChronicleModule:
     def _deal(self, current: ChronicleRound, agent_id: str | None) -> None:
         if agent_id and agent_id != AREA_EVENT_ACTOR_ID:
             self._dealt.append((current.round, current.area, agent_id))
+            self._met(current, agent_id)
+
+    @staticmethod
+    def _met(current: ChronicleRound, agent_id: str) -> None:
+        if agent_id != AREA_EVENT_ACTOR_ID and agent_id not in current.people:
+            current.people.append(agent_id)
 
     def record_turn(self, record: TurnRecord, ctx: MemoryRecordContext) -> None:
         self._total_turns += 1
+        self._owner = {
+            "name": ctx.agent_name or ctx.agent_id,
+            "personality": ctx.personality,
+            "appearance": ctx.appearance,
+            "others": list(ctx.other_agents),
+        }
         self._names.update(dict(ctx.nearby_agents))
         self._present = {agent_id for agent_id, _name in ctx.nearby_agents}
         current = self._round_for(ctx.stamp, ctx.area_id, ctx.zones)
@@ -296,6 +351,7 @@ class ChronicleModule:
             self._present.add(event.actor_id)
         current = self._round_for(ctx.stamp, ctx.area_id, ctx.zones)
         current.lines.append(event.text.strip())
+        self._met(current, event.actor_id)
         # Aimed at the character ("says to you", "waved at you", "gives you")?
         words_part = event.text.split('"', 1)[0]
         if event.kind in ("speak", "emote", "verb", "interact") and _YOU.search(words_part):
@@ -343,7 +399,161 @@ class ChronicleModule:
         shown = {id(r) for r in self._rounds if not r.dropped and r.lines}
         shown |= {id(r) for r in self._lookups()}
         blocks = [self._format_round(r) for r in self._rounds if id(r) in shown]
+        if self.cards:
+            blocks.extend(self._card_blocks())
         return "\n\n".join(blocks)
+
+    def _card_blocks(self) -> list[str]:
+        """Places (the 5 most recent, A3), then people present or named in the
+        latest round (R1). After the memories, so the cache is disturbed less."""
+        with self._lock:
+            cards = dict(self._cards)
+        if not cards:
+            return []
+        visits: dict[str, ChronicleRound] = {}
+        for memory in self._rounds:
+            if memory.lines:
+                visits[memory.area] = memory
+        here = self._rounds[-1].area if self._rounds else ""
+        recent = sorted(visits.values(), key=lambda r: self._rounds.index(r), reverse=True)
+        place_lines: list[str] = []
+        for memory in recent:
+            card = cards.get(PLACE_PREFIX + memory.area)
+            if card is None:
+                continue
+            when = (
+                "you are here now"
+                if memory.area == here
+                else "last visited " + time_label(memory.clock, self._now_clock, memory.round)
+            )
+            place_lines.append(f"- {self._card_line(card, memory.area)} ({when})")
+            if len(place_lines) >= PLACES_SHOWN:
+                break
+        latest = next((r for r in reversed(self._rounds) if r.lines), None)
+        said = latest.body() if latest else ""
+        people: list[tuple[str, str]] = []
+        for key, card in cards.items():
+            if key.startswith(PLACE_PREFIX):
+                continue
+            name = str(card.get("name") or self._names.get(key, key))
+            named = bool(re.search(rf"\b{re.escape(name)}\b", said, re.IGNORECASE))
+            if key in self._present or named:
+                people.append((name.lower(), f"- {self._card_line(card, name)}"))
+        blocks = []
+        if place_lines:
+            blocks.append("\n".join(["Places:", *place_lines]))
+        if people:
+            blocks.append("\n".join(["People:", *(line for _n, line in sorted(people))]))
+        return blocks
+
+    @staticmethod
+    def _card_line(card: dict[str, Any], name: str) -> str:
+        score = clamp_affinity(int(card.get("score", 0)))
+        tag = f"Neutral toward {name} (0)" if score == 0 else format_affinity_tag(score, name)
+        summary = str(card.get("summary") or "").strip()
+        return f"{tag}: {summary}" if summary else tag
+
+    # -- cards (v2) ------------------------------------------------------------
+
+    def _pending_rounds(self) -> list[ChronicleRound]:
+        return [r for r in self._rounds if r.lines and not r.carded]
+
+    def settle(self) -> None:
+        """The character went inactive or left the area: run any pending card
+        update now instead of waiting for the round counter (R6)."""
+        if not self.cards:
+            return
+        self._runner.wait_for_background()
+        pending = self._pending_rounds()
+        if pending:
+            self._start_cards(pending)
+
+    def _start_cards(self, pending: list[ChronicleRound]) -> None:
+        with self._lock:
+            keys: list[str] = []
+            for memory in pending:
+                for agent_id in memory.people:
+                    if agent_id not in keys:
+                        keys.append(agent_id)
+            for memory in pending:
+                if PLACE_PREFIX + memory.area not in keys:
+                    keys.append(PLACE_PREFIX + memory.area)
+            cards = []
+            for key in keys:
+                card = self._cards.get(key, {})
+                name = key[len(PLACE_PREFIX) :] if key.startswith(PLACE_PREFIX) else None
+                cards.append(
+                    {
+                        "agent_id": key,
+                        "name": name or card.get("name") or self._names.get(key, key),
+                        "score": int(card.get("score", 0)),
+                        "summary": str(card.get("summary") or ""),
+                    }
+                )
+        memories = "\n\n".join(self._format_round(r) for r in pending)
+        for memory in pending:
+            memory.carded = True
+        snapshot = ConsolidationSnapshot(
+            turns=[],
+            witnessed_before=[],
+            agent_name=str(self._owner.get("name") or ""),
+            turn_number=self._total_turns,
+            previous_summary="",
+            extra={"cards": cards, "memories": memories, "rounds": pending},
+        )
+        from campaign_rpg_engine.llm.client import concurrent_llm_calls_enabled
+
+        self._runner.start(
+            snapshot,
+            background=concurrent_llm_calls_enabled(),
+            run=self._run_cards,
+            on_success=self._apply_cards,
+            thread_name="chronicle-cards",
+        )
+
+    def _run_cards(self, snapshot: ConsolidationSnapshot) -> list[dict[str, Any]] | None:
+        from campaign_rpg_engine.llm.chronicle_update import generate_card_updates
+
+        try:
+            return generate_card_updates(
+                agent_name=snapshot.agent_name,
+                memories=snapshot.extra["memories"],
+                cards=snapshot.extra["cards"],
+                max_chars=CARD_MAX_CHARS,
+                turn_number=snapshot.turn_number,
+                personality=str(self._owner.get("personality") or ""),
+                appearance=str(self._owner.get("appearance") or ""),
+                other_agents=[tuple(o) for o in self._owner.get("others") or []],
+            )
+        except Exception as exc:  # noqa: BLE001 - a failed memory call never breaks the game
+            logger.warning("Chronicle card update failed; will retry later: %s", exc)
+            return None
+
+    def _apply_cards(self, updates: list[dict[str, Any]] | None, snapshot) -> None:
+        with self._lock:
+            if updates is None:  # failed: the rounds go to the next update
+                for memory in snapshot.extra["rounds"]:
+                    memory.carded = False
+                return
+            for row in updates:
+                key = str(row["agent_id"])
+                card = self._cards.setdefault(key, {"score": 0, "summary": ""})
+                card["name"] = str(row.get("name") or card.get("name") or key)
+                card["score"] = clamp_affinity(int(card.get("score", 0)) + int(row["delta"]))
+                if str(row.get("summary") or "").strip():
+                    card["summary"] = str(row["summary"]).strip()
+
+    def ensure_ready_for_turn(self) -> None:
+        """Wait for a running card update (it never fails a turn)."""
+        self._runner.wait_for_background()
+
+    def flush_for_save(self) -> None:
+        self._runner.flush_for_save()
+
+    def cards_view(self) -> dict[str, dict[str, Any]]:
+        """Every card (for tests and a memory window)."""
+        with self._lock:
+            return {k: dict(v) for k, v in self._cards.items()}
 
     def _query_text(self) -> str:
         """ "Now" for search (S2): the latest round, the place and who's there."""
@@ -444,6 +654,8 @@ class ChronicleModule:
         return {
             "budget": self.budget,
             "search": self.search,
+            "cards": self.cards,
+            "card_data": self.cards_view(),
             "total_turns": self._total_turns,
             "now_clock": self._now_clock,
             "rounds": [r.to_dict() for r in self._rounds],
@@ -456,6 +668,9 @@ class ChronicleModule:
         self.budget = int(data.get("budget", DEFAULT_BUDGET))
         validate_budget(self.budget)
         self.search = str(data.get("search", "mix"))
+        self.cards = bool(data.get("cards", True))
+        with self._lock:
+            self._cards = {k: dict(v) for k, v in (data.get("card_data") or {}).items()}
         self._total_turns = int(data.get("total_turns", 0))
         self._now_clock = data.get("now_clock")
         self._rounds = [ChronicleRound.from_dict(r) for r in data.get("rounds", [])]

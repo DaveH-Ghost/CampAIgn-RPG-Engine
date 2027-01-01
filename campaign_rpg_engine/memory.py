@@ -180,6 +180,13 @@ class Memory:
         if isinstance(self._module, TurnGatedMemoryModule):
             self._module.ensure_ready_for_turn()
 
+    def settle(self) -> None:
+        """The agent went inactive or left its area: let the module finish pending
+        work now (Chronicle's card update, R6). Modules without it ignore this."""
+        settle = getattr(self._module, "settle", None)
+        if callable(settle):
+            settle()
+
     def flush_for_save(self) -> None:
         """Settle in-flight consolidation for save without retrying failures."""
         flush = getattr(self._module, "flush_for_save", None)

@@ -1,4 +1,4 @@
-"""Chronicle memory module, version 1 (docs/chronicle/requirements.md)."""
+"""Chronicle memory module, versions 1 and 2 (docs/chronicle/requirements.md)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,29 @@ from campaign_rpg_engine.session import Session
 def _no_embeddings(monkeypatch):
     """No network in tests: keyword search unless a test fakes vectors."""
     monkeypatch.setattr("campaign_rpg_engine.llm.client.get_embeddings", lambda texts: None)
+
+
+CARD_CALLS: list[dict] = []
+
+
+@pytest.fixture(autouse=True)
+def _fake_cards(monkeypatch):
+    """No network: a card update gives everyone +1 and a note naming who wrote it."""
+    CARD_CALLS.clear()
+
+    def fake(*, agent_name, memories, cards, **_kw):
+        CARD_CALLS.append({"agent": agent_name, "memories": memories, "cards": cards})
+        return [
+            {
+                "agent_id": c["agent_id"],
+                "name": c["name"],
+                "delta": 1,
+                "summary": f"note by {agent_name}",
+            }
+            for c in cards
+        ]
+
+    monkeypatch.setattr("campaign_rpg_engine.llm.chronicle_update.generate_card_updates", fake)
 
 
 def _scene(budget: int = chron.DEFAULT_BUDGET):
@@ -227,3 +250,96 @@ def test_mixed_search_ranks_by_both_lists():
     assert mixed[0] > mixed[1] and mixed[0] > mixed[2]
     with pytest.raises(ValueError):
         chron.ChronicleModule(search="magic")
+
+
+# -- version 2: cards --------------------------------------------------------
+
+
+def _talk_rounds(session, ids, count):
+    explorer, pip, _ottilie = ids
+    for i in range(count):
+        _round(session, ids, explorer={"say": f"Line {i}.", "to": [pip]})
+
+
+def test_cards_update_every_8_rounds_for_people_and_places():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _talk_rounds(session, ids, 8)
+    session.get_agent(pip).memory.ensure_ready_for_turn()
+    assert not [c for c in CARD_CALLS if c["agent"] == "Pip"]  # 8th round still going on
+    _talk_rounds(session, ids, 1)
+    session.get_agent(pip).memory.ensure_ready_for_turn()
+    calls = [c for c in CARD_CALLS if c["agent"] == "Pip"]
+    assert len(calls) == 1
+    keys = [c["agent_id"] for c in calls[0]["cards"]]
+    assert keys[0] == explorer and keys[-1].startswith(chron.PLACE_PREFIX)
+    assert "Line 0." in calls[0]["memories"] and "Line 7." in calls[0]["memories"]
+    cards = _module(session, pip).cards_view()
+    assert cards[explorer]["score"] == 1 and cards[explorer]["summary"] == "note by Pip"
+    desk = _desk(session, pip)
+    assert desk.index("Places:") < desk.index("People:")
+    assert "(you are here now)" in desk
+    assert "You are mildly positive toward Explorer (1): note by Pip" in desk
+    # Ottilie never spoke, so Pip has no card for her.
+    assert ottilie not in cards
+
+
+def test_cards_off_is_version_1():
+    session, explorer, pip, ottilie = _scene()
+    _module(session, pip).cards = False
+    _talk_rounds(session, (explorer, pip, ottilie), 10)
+    assert not [c for c in CARD_CALLS if c["agent"] == "Pip"]
+    assert "People:" not in _desk(session, pip)
+
+
+def test_going_inactive_or_leaving_runs_the_pending_update():
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+    _talk_rounds(session, ids, 3)
+    session.set_agent_inactive(pip)
+    session.get_agent(pip).memory.ensure_ready_for_turn()
+    assert len([c for c in CARD_CALLS if c["agent"] == "Pip"]) == 1
+    # Nothing new since: a second settle makes no call.
+    session.get_agent(pip).memory.settle()
+    assert len([c for c in CARD_CALLS if c["agent"] == "Pip"]) == 1
+    # Leaving the area (a transfer) settles too.
+    _talk_rounds(session, ids, 2)
+    session.create_area(area_id="street", description="A street.", width=5, height=5)
+    session.transfer_agent(explorer, "street", (1, 1))
+    session.get_agent(explorer).memory.ensure_ready_for_turn()
+    assert [c for c in CARD_CALLS if c["agent"] == "Explorer"]
+
+
+def test_a_failed_card_update_keeps_the_rounds_for_next_time(monkeypatch):
+    session, explorer, pip, ottilie = _scene()
+    ids = (explorer, pip, ottilie)
+
+    def broken(**_kw):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr("campaign_rpg_engine.llm.chronicle_update.generate_card_updates", broken)
+    _talk_rounds(session, ids, 3)
+    module = _module(session, pip)
+    module.settle()
+    module.ensure_ready_for_turn()
+    assert module.cards_view() == {}
+    assert all(not r.carded for r in module.rounds())
+
+
+def test_cards_save_and_load():
+    session, explorer, pip, ottilie = _scene()
+    _talk_rounds(session, (explorer, pip, ottilie), 3)
+    module = _module(session, pip)
+    module.settle()
+    module.ensure_ready_for_turn()
+    data = module.export_state()
+    copy = create_module_from_state("chronicle", data)
+    assert copy.cards_view() == module.cards_view()
+    assert all(r.carded for r in copy.rounds())
+
+
+def test_template_config_keeps_text_and_switch_settings():
+    from campaign_rpg_engine.memory_modules.registry import create_module, export_module_config
+
+    module = create_module("chronicle", budget=3000, search="keyword", cards=False)
+    assert export_module_config(module) == {"budget": 3000, "search": "keyword", "cards": False}

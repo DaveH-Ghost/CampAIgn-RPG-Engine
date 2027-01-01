@@ -345,6 +345,7 @@ class Session:
         agent.position = position
         dest_area.add_agent(agent)
         self.agent_area[agent_id] = dest_area_id
+        agent.memory.settle()
         return SessionResult(
             ok=True,
             message=(
@@ -554,6 +555,7 @@ class Session:
         if inactive:
             agent.inactive = True
             agent.inactive_since_turn = self.session_turn
+            agent.memory.settle()
             self._emit_event("agent_inactive_changed", agent=agent, inactive=True, caught_up=0)
             return SessionResult(ok=True, message=f"{agent.name} is now inactive.")
 
