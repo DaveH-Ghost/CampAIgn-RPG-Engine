@@ -1,0 +1,59 @@
+# Decisions
+
+- **Dec 29, 2026:** Affinity 3 removed from Engine and Studio (tag `affinity-3-prototype`); its engine
+  hooks stay. The next memory system is called **Chronicle**, built tests-first, aiming at a 95-98%
+  memory score. No Engine PyPI release until Chronicle is ready.
+- **Dec 29, 2026:** Relationships carry over from Affinity 2.0 (score + note), with one change: they
+  update every 40 turns seen (a turn counts once, whatever its parts) instead of every 10 own turns.
+  Why: 2.0's own-turn timer lags in busy scenes (a character may act once per six turns), and Dave
+  pointed out that games don't always have chapters, so nothing may wait for a chapter to end.
+  Counting raw lines was rejected because one turn (move, emote, speak) records several lines.
+  40 = about 8 actions each with 5 people. Requirements R1-R5.
+- **Dec 29, 2026:** Before Chronicle, the engine gets: a world clock (24-hour day, GM sets minutes per
+  full round), a speech rework (say needs targets, shout = whole room, listen, speech tags), actions
+  that take time (in rounds; 1 round = instant), and inactive characters given their turn and skipped.
+  Details: `prerequisites.md`. Why: "when and where" is a big issue and CampAIgn has no game time; the
+  clock is also the base for autopilot.
+- **Dec 29, 2026:** Speech tags travel with the line and everyone takes them as true. Misreading and
+  lying are too advanced to design around now (Dave tested lying: it works, but not yet); a player can
+  roleplay missing the sarcasm.
+- **Dec 29, 2026:** Chronicle memories are always in order and time-stamped (C1), and there is no
+  writer call for memories (C2).
+- **Dec 29, 2026:** Areas get relationships too (A1-A4): score + one free paragraph, updated in the R2
+  call, always on the desk (5 most recent if there are many) with "Last visited". Why: there are few
+  areas, so they can always be loaded; the paragraph gives a one-line answer to "what was that room
+  like?" (the puzzle-room mix-ups), and memories carry their area so the two tie together. Dave: one
+  free paragraph, no structure ("it's an LLM, it doesn't need floaties"). Zones only add tags; a
+  memory's place stamp is "area at zone".
+- **Dec 29, 2026:** Requirements 11, 19, 23, 24 settled for Chronicle: a read-only memory window first
+  (GM edits later); one tunable desk budget starting at 4,000 tokens (2.0 shows about 1,500 and scored
+  86%; word-for-word lines are hungrier, so test 2k/4k/6k); starting memories use a free-text time label
+  instead of negative days. Speech tag list approved; listening range = same area (whisper later).
+- **Dec 29, 2026:** 1 round = 1 memory (Dave), stamped with time, place and who was there; recent rounds +
+  memory slots of older rounds, all in time order. Relationships now update every 8 rounds (was 40
+  turns; about the same with 5 people) so everything runs on one clock. Moves, "is talking to" lines
+  and engine bookkeeping are left out of memory (M3).
+- **Dec 29, 2026:** Two memory lists (M5, Dave): recent memories drop what isn't needed, lookup memories
+  bring old rounds back by search, merged by time. Pure removal alone couldn't bring back something old.
+  Search: vectors first, keyword fallback (S1-S4), from the Affinity 3 vector experiment.
+- **Dec 30, 2026:** Relative time words on the desk ("Day 3 (yesterday)"), computed fresh, never stored (T1-T2).
+  Time phrases as lookup ranges and weekdays are future ideas.
+- **Dec 30, 2026:** Chronicle ships with Engine and Studio released together, so the prerequisite features
+  (clock, speech, timed actions) don't need hiding in Studio for Engine 2.0.2. Studio's dev branch can rely
+  on the dev engine for them.
+- **Dec 30, 2026:** Scene jumps without narration are on the GM, not memory. Renames are not fixed in memory:
+  named characters should have unique names, and old lines keep the name used at the time.
+- **Dec 30, 2026:** Test for a memory issue (Dave): is there a desk, even a perfect one, that would make the
+  character get it right every time? If not, it's not memory. By that test, going along with or half-accepting
+  made-up events is not a memory issue.
+- **Dec 30, 2026:** Loops in quiet scenes (restocking table by table) are scene design, not memory: a stocked
+  table should say so in its description, and the stock action should only show when it's needed.
+- **Dec 30, 2026:** First Chronicle uses one vector per round only, to save space (S2b). Line vectors and an
+  exact-match boost wait for the score to show they're needed.
+- **Dec 30, 2026:** "With" in a round header means people the character actually dealt with (spoke to, was
+  spoken to, gave/received an action; shout only if both shouted) in the last 3 rounds in the same area, still
+  there and active (M6). Not everyone in the area: crowds would fill every header.
+- **Dec 30, 2026:** Neighbour rule (M7, Dave's idea): a looked-up round brings the nearest round before and
+  after in a different spot. Word lists for "after/before/then" would need every language; always bringing
+  ±3 rounds would fill the lookup budget with one hit.
+
