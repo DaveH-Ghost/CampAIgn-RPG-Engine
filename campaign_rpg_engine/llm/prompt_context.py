@@ -232,7 +232,7 @@ Rules:
 - say: words; "to" (required) lists every agent you're talking to, or "everyone" when addressing the whole room (a greeting to all, an announcement).
 - tone: up to 2 of {tones}. Hearers see it.
 - listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
-- interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For any other roleplay, use emote.
+- interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
 - emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Seen by your target(s) (a list like "to") and people talking with you; "everyone" only for something the whole room should notice. Tagged [emote].
 - [emote]: a roleplay gesture or expression; witnesses see and remember it. Moving and changing things happen through move and interact.
 {verb_line}
@@ -255,7 +255,7 @@ Rules:
 - say: words; "to" (required) lists every agent you're talking to, or "everyone" when addressing the whole room (a greeting to all, an announcement).
 - tone: up to 2 of {tones}. Hearers see it.
 - listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
-- interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For any other roleplay, use emote.
+- interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For roleplay that is not a listed action, use emote instead.
 - emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Seen by your target(s) (a list like "to") and people talking with you; "everyone" only for something the whole room should notice. Tagged [emote].
 - [emote]: a roleplay gesture or expression; witnesses see and remember it. Moving and changing things happen through move and interact.
 {verb_line}
