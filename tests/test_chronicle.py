@@ -449,3 +449,44 @@ def test_card_reply_split():
     rows, imp = split_card_reply('{"cards": ' + cards + ', "importance": [3, 12]}', 2)
     assert json.loads(rows)[0]["agent_id"] == "a" and imp == [3, 10]
     assert split_card_reply('{"cards": ' + cards + ', "importance": [3]}', 2)[1] is None
+
+
+def test_crop_hides_older_recent_memories_that_neither_fit_nor_matter(monkeypatch):
+    def fake(texts):
+        return [[1.0, 0.0, 0.0] if "boat" in t else [0.0, 1.0, 0.2] for t in texts]
+
+    monkeypatch.setattr("campaign_rpg_engine.llm.client.get_embeddings", fake)
+    module = chron.ChronicleModule(crop=True)
+    old = [
+        ("The boat launch is Thursday.", 7),  # fits now and matters: stays
+        ("Nice weather today.", 2),  # neither: hidden
+        ("The boat needs pitch.", 3),  # fits strongly: stays even though rated low
+        ("More weather talk.", 6),  # matters, but doesn't fit: hidden
+    ]
+    rounds = [
+        chron.ChronicleRound(round=n, clock=None, area="yard", lines=[text], importance=imp)
+        for n, (text, imp) in enumerate(old)
+    ]
+    rounds += [
+        chron.ChronicleRound(round=10 + n, clock=None, area="yard", lines=[f"Chat {n}."])
+        for n in range(4)
+    ]
+    rounds.append(
+        chron.ChronicleRound(round=20, clock=None, area="yard", lines=["Is the boat ready?"])
+    )
+    module._rounds = rounds
+    module._crop_recent()
+    assert [r.dropped for r in rounds[:4]] == [False, True, False, True]
+    assert all(r.judged for r in rounds[:4])
+    assert not any(r.dropped or r.judged for r in rounds[4:])  # the newest 5 aren't judged
+    rounds[1].dropped = False  # judged once: never looked at again
+    module._crop_recent()
+    assert not rounds[1].dropped
+
+
+def test_crop_is_off_by_default_and_saved():
+    assert chron.ChronicleModule().crop is False
+    module = chron.ChronicleModule(crop=True)
+    back = chron.ChronicleModule()
+    back.restore_state(module.export_state())
+    assert back.crop is True

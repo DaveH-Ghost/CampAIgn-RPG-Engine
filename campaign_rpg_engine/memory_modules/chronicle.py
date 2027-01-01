@@ -69,6 +69,13 @@ CARD_EVERY = 8
 """Rounds between card updates (R2)."""
 CARD_MAX_CHARS = 500
 """Longest card paragraph."""
+CROP_AFTER = 5
+"""Crop (Jan 1 2027, on trial): recent memories older than the newest 5 are judged once."""
+CROP_STRONG = 1.5
+CROP_FIT = 0.6
+"""A judged memory stays if its fit with now is 1.5+ spreads above average, or 0.6+ with
+importance at or above the character's median; otherwise it's hidden (can come back by
+search). Picked on Midway, checked on the harbor game."""
 PLACES_SHOWN = 5
 """Most recent places with a card on the desk (A3)."""
 PLACE_PREFIX = "place:"
@@ -111,7 +118,9 @@ class ChronicleRound:
     carded: bool = False
     """Already sent to a card update."""
     importance: int | None = None
-    """1-10 from the card update (Jan 1 2027, measured, not used yet); None until rated."""
+    """1-10 from the card update (Jan 1 2027); None until rated."""
+    judged: bool = False
+    """Already judged by the crop (it judges each memory once, so the desk doesn't flicker)."""
 
     @property
     def place(self) -> str:
@@ -138,6 +147,8 @@ class ChronicleRound:
             data["carded"] = True
         if self.importance is not None:
             data["importance"] = self.importance
+        if self.judged:
+            data["judged"] = True
         return data
 
     @classmethod
@@ -154,6 +165,7 @@ class ChronicleRound:
             people=list(data.get("people") or []),
             carded=bool(data.get("carded")),
             importance=data.get("importance"),
+            judged=bool(data.get("judged")),
         )
 
 
@@ -296,6 +308,8 @@ class ChronicleModule:
     vectors alone), "vector" (S1) or "keyword" (S3)."""
     cards: bool = True
     """Version 2's people and place cards; False is version 1."""
+    crop: bool = False
+    """On trial: hide recent memories older than CROP_AFTER that neither fit now nor matter."""
 
     _rounds: list[ChronicleRound] = field(default_factory=list, repr=False)
     _total_turns: int = field(default=0, repr=False)
@@ -449,8 +463,44 @@ class ChronicleModule:
     def _format_round(self, memory: ChronicleRound) -> str:
         return "\n".join([self._header(memory), *(f"- {line}" for line in memory.lines)])
 
+    def _crop_recent(self) -> None:
+        """Judge each recent memory once, when it is older than the newest CROP_AFTER and
+        has an importance: it stays if it fits now strongly, or fits somewhat and matters
+        at least as much as the character's usual memory; otherwise it's hidden like an
+        aged-out round (still stored, in the cards, and findable by search)."""
+        if self.search == "keyword":
+            return
+        shown = [r for r in self._rounds if r.lines and not r.dropped]
+        waiting = [r for r in shown[:-CROP_AFTER] if not r.judged and r.importance is not None]
+        if not waiting:
+            return
+        rounds = [r for r in self._rounds if r.lines][:-1]  # the latest round is "now"
+        try:
+            query = self._vectors(rounds, self._embed_query())
+        except Exception as exc:  # noqa: BLE001 - a failed memory call never breaks the game
+            logger.warning("Chronicle crop skipped: %s", exc)
+            return
+        if query is None:
+            return
+        fits = {id(r): _cosine(query, r.vector) for r in rounds if r.vector is not None}
+        if len(fits) < 3:
+            return
+        mean = sum(fits.values()) / len(fits)
+        spread = math.sqrt(sum((f - mean) ** 2 for f in fits.values()) / len(fits)) or 1.0
+        rated = sorted(r.importance for r in rounds if r.importance is not None)
+        half = len(rated) // 2
+        median = rated[half] if len(rated) % 2 else (rated[half - 1] + rated[half]) / 2
+        for memory in waiting:
+            memory.judged = True
+            z = (fits.get(id(memory), mean) - mean) / spread
+            if z >= CROP_STRONG or (z >= CROP_FIT and memory.importance >= median):
+                continue
+            memory.dropped = True
+
     def render(self, ctx: MemoryRenderContext) -> str:
         blocks: list[str] = []
+        if self.crop and self._rounds:
+            self._crop_recent()
         if self._rounds:
             shown = {id(r) for r in self._rounds if not r.dropped and r.lines}
             shown |= {id(r) for r in self._lookups()}
@@ -738,6 +788,7 @@ class ChronicleModule:
             "budget": self.budget,
             "search": self.search,
             "cards": self.cards,
+            "crop": self.crop,
             "card_data": self.cards_view(),
             "total_turns": self._total_turns,
             "now_clock": self._now_clock,
@@ -752,6 +803,7 @@ class ChronicleModule:
         validate_budget(self.budget)
         self.search = str(data.get("search", "mix"))
         self.cards = bool(data.get("cards", True))
+        self.crop = bool(data.get("crop", False))
         with self._lock:
             self._cards = {k: dict(v) for k, v in (data.get("card_data") or {}).items()}
         self._total_turns = int(data.get("total_turns", 0))
