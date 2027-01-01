@@ -620,12 +620,9 @@ class ChronicleModule:
         return "\n".join([place, *names, *latest.lines])
 
     def _embed_query(self) -> str:
-        """The text embedded for "now": only the latest round's lines. Place and names
-        stay out (Jan 1 2027): every memory from the same spot with the same people
-        got a free boost from them, which bunched all scores together. They still count
-        in the keyword search. Qwen3 embedding models get the search task in front."""
-        latest = next((r for r in reversed(self._rounds) if r.lines), None)
-        query = "\n".join(latest.lines) if latest else ""
+        """The text embedded for "now": the query, with the search task in front for
+        Qwen3 embedding models (Jan 1 2027)."""
+        query = self._query_text()
         from campaign_rpg_engine.llm.client import resolve_embed_model
 
         if query and "qwen3-embedding" in (resolve_embed_model() or "").lower():
