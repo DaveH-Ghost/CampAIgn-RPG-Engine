@@ -34,6 +34,15 @@ class WitnessedEvent:
 
 
 @dataclass(frozen=True)
+class MemoryStamp:
+    """When something was recorded: the world clock's round, and its game time
+    (seconds since Day 1, 00:00) when the clock is on, else ``None``."""
+
+    round: int | None = None
+    clock_seconds: int | None = None
+
+
+@dataclass(frozen=True)
 class MemoryRecordContext:
     agent_id: str
     turn_number: int
@@ -52,6 +61,10 @@ class MemoryRecordContext:
     session_turn: int | None = None
     """Zones the owner is in at record time (``campaign_rpg_engine.zones``)."""
     zones: tuple[str, ...] = ()
+    """Round and game time of the turn (``None`` when the caller doesn't know)."""
+    stamp: MemoryStamp | None = None
+    """Id of the area the owner is in (``None`` when unknown)."""
+    area_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +76,10 @@ class MemoryObserveContext:
     actor_zones: tuple[str, ...] = ()
     """Tags in the area where it happened (area, objects, agents), sorted."""
     nearby_tags: tuple[str, ...] = ()
+    """Round and game time when it happened (``None`` when the caller doesn't know)."""
+    stamp: MemoryStamp | None = None
+    """Id of the area the observer is in (``None`` when unknown)."""
+    area_id: str | None = None
 
 
 @dataclass(frozen=True)

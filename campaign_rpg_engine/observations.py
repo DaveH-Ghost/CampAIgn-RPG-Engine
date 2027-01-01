@@ -9,7 +9,7 @@ from campaign_rpg_engine.agent import Agent
 from campaign_rpg_engine.area import Area
 from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID, AREA_EVENT_ACTOR_NAME
 from campaign_rpg_engine.emote_phrasing import emote_target_phrase_for_witness, format_emote_line
-from campaign_rpg_engine.memory_modules.base import WitnessedEvent
+from campaign_rpg_engine.memory_modules.base import MemoryStamp, WitnessedEvent
 from campaign_rpg_engine.perception import get_visible_look_target_ids
 from campaign_rpg_engine.turn_record import TurnStep
 from campaign_rpg_engine.zones import area_tags, zones_at
@@ -120,6 +120,7 @@ def broadcast_actor_turn(
     area_id: str | None = None,
     speech_state: SpeechState | None = None,
     show_position: bool = True,
+    stamp: MemoryStamp | None = None,
 ) -> None:
     """
     Record the actor's observable actions in each observing agent's memory module.
@@ -208,6 +209,8 @@ def broadcast_actor_turn(
                 zones=zones_at(area, observer.position, area_id),
                 actor_zones=actor_zones,
                 nearby_tags=tags,
+                stamp=stamp,
+                area_id=area_id,
             )
 
 
@@ -218,6 +221,7 @@ def broadcast_arrival(
     session_turn: int,
     area_id: str | None = None,
     show_position: bool = True,
+    stamp: MemoryStamp | None = None,
 ) -> None:
     """Tell those in *area* who can see *actor* that they just arrived."""
     actor_zones = zones_at(area, actor.position, area_id)
@@ -236,6 +240,8 @@ def broadcast_arrival(
             observer_id=observer.id,
             zones=zones_at(area, observer.position, area_id),
             actor_zones=actor_zones,
+            stamp=stamp,
+            area_id=area_id,
         )
 
 
@@ -248,6 +254,8 @@ def broadcast_area_event(
     about: Sequence[str] = (),
     zones_for: Callable[[Agent], tuple[str, ...]] | None = None,
     tags_for: Callable[[Agent], tuple[str, ...]] | None = None,
+    stamp: MemoryStamp | None = None,
+    area_id_for: Callable[[Agent], str | None] | None = None,
 ) -> None:
     """
     Record an area event in the given agents' memory modules.
@@ -279,4 +287,6 @@ def broadcast_area_event(
             observer_id=agent.id,
             zones=zones_for(agent) if zones_for is not None else (),
             nearby_tags=tags_for(agent) if tags_for is not None else (),
+            stamp=stamp,
+            area_id=area_id_for(agent) if area_id_for is not None else None,
         )

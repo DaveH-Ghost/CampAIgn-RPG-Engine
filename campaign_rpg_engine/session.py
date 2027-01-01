@@ -46,6 +46,7 @@ from campaign_rpg_engine.game_profile import GameProfile, default_compound_profi
 from campaign_rpg_engine.llm.prompt_context import build_prompt_context
 from campaign_rpg_engine.llm.schemas import AgentCompoundTurn
 from campaign_rpg_engine.memory import TurnRecord
+from campaign_rpg_engine.memory_modules.base import MemoryStamp
 from campaign_rpg_engine.object import Object
 from campaign_rpg_engine.object_action import ObjectAction
 from campaign_rpg_engine.simulation import next_turn_number_for_agent, run_compound_turn
@@ -511,6 +512,8 @@ class Session:
             about=about_ids,
             zones_for=self.zones_for_agent,
             tags_for=self.tags_near_agent,
+            stamp=self.memory_stamp(),
+            area_id_for=lambda a: self.agent_area.get(a.id),
         )
 
         self._emit_event(
@@ -573,6 +576,8 @@ class Session:
                 about=event.about,
                 zones_for=self.zones_for_agent,
                 tags_for=self.tags_near_agent,
+                # Caught up from before: no stamp, it didn't happen now.
+                area_id_for=lambda a: self.agent_area.get(a.id),
             )
         self._emit_event(
             "agent_inactive_changed", agent=agent, inactive=False, caught_up=len(missed)
@@ -1104,6 +1109,14 @@ class Session:
     # ------------------------------------------------------------------
     # World clock
     # ------------------------------------------------------------------
+
+    def memory_stamp(self) -> MemoryStamp:
+        """The round and game time memory modules stamp what they record with
+        (the game time only when the world clock is on)."""
+        clock = self.world_clock
+        return MemoryStamp(
+            round=clock.round, clock_seconds=clock.seconds if clock.enabled else None
+        )
 
     def _note_round_turn(self, agent_id: str) -> None:
         from campaign_rpg_engine.world_clock import ROUND_ENDED_EVENT

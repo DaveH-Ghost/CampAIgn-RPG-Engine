@@ -8,6 +8,7 @@ from campaign_rpg_engine.memory_modules.base import (
     MemoryObserveContext,
     MemoryRecordContext,
     MemoryRenderContext,
+    MemoryStamp,
     TurnGatedMemoryModule,
     WitnessedEvent,
 )
@@ -95,6 +96,8 @@ class Memory:
         other_agents: tuple[tuple[str, str], ...] = (),
         session_turn: int | None = None,
         zones: tuple[str, ...] = (),
+        stamp: MemoryStamp | None = None,
+        area_id: str | None = None,
     ) -> None:
         self._module.record_turn(
             record,
@@ -108,6 +111,8 @@ class Memory:
                 other_agents=other_agents,
                 session_turn=session_turn,
                 zones=tuple(zones),
+                stamp=stamp,
+                area_id=area_id,
             ),
         )
 
@@ -119,6 +124,8 @@ class Memory:
         zones: tuple[str, ...] = (),
         actor_zones: tuple[str, ...] = (),
         nearby_tags: tuple[str, ...] = (),
+        stamp: MemoryStamp | None = None,
+        area_id: str | None = None,
     ) -> None:
         self._module.record_observation(
             event,
@@ -127,6 +134,8 @@ class Memory:
                 zones=tuple(zones),
                 actor_zones=tuple(actor_zones),
                 nearby_tags=tuple(nearby_tags),
+                stamp=stamp,
+                area_id=area_id,
             ),
         )
 
