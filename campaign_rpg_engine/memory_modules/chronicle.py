@@ -647,9 +647,9 @@ class ChronicleModule:
         )
 
     def _run_cards(self, snapshot: ConsolidationSnapshot):
-        from campaign_rpg_engine.llm.chronicle_update import generate_card_updates
-
         try:
+            from campaign_rpg_engine.llm.chronicle_update import generate_card_updates
+
             return generate_card_updates(
                 agent_name=snapshot.agent_name,
                 memories=snapshot.extra["memories"],

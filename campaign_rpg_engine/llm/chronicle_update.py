@@ -78,7 +78,7 @@ def build_card_update_prompt(
   - One short sentence per fact, written to {agent_name} as "you", saying who said or did what
     (by name) and to whom; note anything told in secret and who asked you to keep it, and how
     you felt about it. Use only what the memory shows.
-- Reply with one raw JSON object, starting with { and ending with }, facts first:
+- Reply with one raw JSON object, starting with {{ and ending with }}, facts first:
   {{"facts": [one list of fact sentences per memory, in order: {memory_count} lists],
    "importance": [one number per memory, in order: {memory_count} numbers],
    "cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...]}}
@@ -89,7 +89,7 @@ def build_card_update_prompt(
   about). 3-5: ordinary moments with some personal meaning. 6-8: something new and lasting
   (a fact learned about someone or the world, a plan, a promise, a first meeting). 9-10: big
   events that change things for {agent_name}.
-- Reply with one raw JSON object, starting with { and ending with }:
+- Reply with one raw JSON object, starting with {{ and ending with }}:
   {{"cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...],
    "importance": [one number per memory, in order: {memory_count} numbers]}}
 """
