@@ -70,7 +70,7 @@ CARD_EVERY = 8
 CARD_MAX_CHARS = 500
 """Longest card paragraph."""
 CROP_AFTER = 5
-"""Crop (Jan 1 2027, on trial): recent memories older than the newest 5 are judged once."""
+"""Crop (Jan 1 2027, on by default): recent memories older than the newest 5 are judged once."""
 CROP_STRONG = 1.5
 CROP_FIT = 0.6
 """A judged memory stays if its fit with now is 1.5+ spreads above average, or 0.6+ with
@@ -308,8 +308,9 @@ class ChronicleModule:
     vectors alone), "vector" (S1) or "keyword" (S3)."""
     cards: bool = True
     """Version 2's people and place cards; False is version 1."""
-    crop: bool = False
-    """On trial: hide recent memories older than CROP_AFTER that neither fit now nor matter."""
+    crop: bool = True
+    """Hide recent memories older than CROP_AFTER that neither fit now nor matter (Jan 1 2027
+    replays: prompts 9-17% smaller, memory questions unchanged on two games)."""
 
     _rounds: list[ChronicleRound] = field(default_factory=list, repr=False)
     _total_turns: int = field(default=0, repr=False)
@@ -803,7 +804,7 @@ class ChronicleModule:
         validate_budget(self.budget)
         self.search = str(data.get("search", "mix"))
         self.cards = bool(data.get("cards", True))
-        self.crop = bool(data.get("crop", False))
+        self.crop = bool(data.get("crop", True))
         with self._lock:
             self._cards = {k: dict(v) for k, v in (data.get("card_data") or {}).items()}
         self._total_turns = int(data.get("total_turns", 0))

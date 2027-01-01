@@ -344,7 +344,12 @@ def test_template_config_keeps_text_and_switch_settings():
     from campaign_rpg_engine.memory_modules.registry import create_module, export_module_config
 
     module = create_module("chronicle", budget=3000, search="keyword", cards=False)
-    assert export_module_config(module) == {"budget": 3000, "search": "keyword", "cards": False}
+    assert export_module_config(module) == {
+        "budget": 3000,
+        "search": "keyword",
+        "cards": False,
+        "crop": True,
+    }
 
 
 def test_cards_show_before_any_memory():
@@ -484,9 +489,12 @@ def test_crop_hides_older_recent_memories_that_neither_fit_nor_matter(monkeypatc
     assert not rounds[1].dropped
 
 
-def test_crop_is_off_by_default_and_saved():
-    assert chron.ChronicleModule().crop is False
-    module = chron.ChronicleModule(crop=True)
+def test_crop_is_on_by_default_and_saved():
+    assert chron.ChronicleModule().crop is True
+    module = chron.ChronicleModule(crop=False)
     back = chron.ChronicleModule()
     back.restore_state(module.export_state())
-    assert back.crop is True
+    assert back.crop is False
+    from campaign_rpg_engine.memory_modules.registry import create_module
+
+    assert create_module("chronicle", crop="off").crop is False
