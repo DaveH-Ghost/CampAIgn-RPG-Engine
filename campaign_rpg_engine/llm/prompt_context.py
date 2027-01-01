@@ -234,7 +234,7 @@ Rules:
 - listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For any other roleplay, use emote.
 - emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Seen by your target(s) (a list like "to") and people talking with you; "everyone" only for something the whole room should notice. Tagged [emote].
-- [emote]: roleplay gesture/expression that witnesses remember and that can matter socially; moving and changing things happen through move and interact.
+- [emote]: a roleplay gesture or expression; witnesses see and remember it. Moving and changing things happen through move and interact.
 {verb_line}
 - action "none": skip interact/emote/special/listen after optional move/look/speak.
 
@@ -257,7 +257,7 @@ Rules:
 - listen: action "listen", target marked "- listen"; hear them and what's said to them until your next turn.
 - interact: action "interact" + target + verb. verb is copied exactly from the action names listed under that object in passive vision (including [far] ones). For any other roleplay, use emote.
 - emote: nonverbal beat; verb=past-tense phrase read after your name (nodded; gripped the spear). Your own things take "the"/"a". Seen by your target(s) (a list like "to") and people talking with you; "everyone" only for something the whole room should notice. Tagged [emote].
-- [emote]: roleplay gesture/expression that witnesses remember and that can matter socially; moving and changing things happen through move and interact.
+- [emote]: a roleplay gesture or expression; witnesses see and remember it. Moving and changing things happen through move and interact.
 {verb_line}
 - action "none": skip interact/emote/special/listen after optional move/look/speak.
 
