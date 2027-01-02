@@ -570,3 +570,38 @@ def test_keyword_search_reads_japanese():
     )
     assert scores[0] > 0 and scores[1] == 0
     assert chron._words("Shinagawa office") == {"shinagawa", "office"}
+
+
+def test_other_names_bring_up_a_card():
+    # Jan 2 2027: a question in Japanese wrote Owen as オーウェン, so his card never showed.
+    assert chron._names_in("オーウェン", "オーウェンさんの会社はどこ？")
+    assert chron._names_in("Owen", "Owen's office") and not chron._names_in("Owen", "Owens")
+    assert not chron._names_in("", "anything")
+    module = chron.ChronicleModule()
+    module._cards = {"agent_owen": {"name": "Owen", "score": 1, "summary": "Designs trains.",
+                                    "names": ["オーウェン", "オーエン"]}}
+    module._rounds = [chron.ChronicleRound(round=1, clock=None, area="bench",
+                                           lines=["A friend asks: 「オーエンさんの仕事は？」"])]
+    assert "Designs trains." in "\n".join(module._card_blocks(set()))
+    module._rounds[0].lines = ["A friend asks about the weather."]
+    assert "Designs trains." not in "\n".join(module._card_blocks(set()))
+
+
+def test_card_update_reads_and_keeps_other_names():
+    from campaign_rpg_engine.llm.chronicle_update import build_card_update_prompt, split_names
+
+    prompt = build_card_update_prompt(
+        agent_name="Kenji", memories="Memory 1: ...", max_chars=500,
+        cards=[{"agent_id": "agent_owen", "name": "Owen", "score": 0, "summary": "",
+                "names": ["オーエン"]}],
+    )
+    assert "Other names: オーエン" in prompt and '"names"' in prompt
+    rows = '[{"agent_id": "agent_owen", "names": ["オーウェン", "オーウェン", 5, ""]}, {"agent_id": "x"}]'
+    assert split_names(rows) == {"agent_owen": ["オーウェン"]}
+    assert split_names("not json") == {}
+    module = chron.ChronicleModule()
+    module._cards = {"agent_owen": {"name": "Owen", "score": 0, "summary": "", "names": ["オーエン"]}}
+    snapshot = type("S", (), {"extra": {"rounds": []}})()
+    module._apply_cards(([{"agent_id": "agent_owen", "name": "Owen", "delta": 0, "summary": "",
+                           "names": ["オーウェン", "オーエン"]}], None), snapshot)
+    assert module._cards["agent_owen"]["names"] == ["オーエン", "オーウェン"]

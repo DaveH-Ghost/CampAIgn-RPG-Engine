@@ -253,6 +253,21 @@ def _tokens(text: str) -> list[str]:
     return out
 
 
+MAX_OTHER_NAMES = 12
+"""How many other names and spellings a person's card keeps (Jan 2 2027)."""
+
+
+def _names_in(name: str, text: str) -> bool:
+    """*name* appears in *text*: as a whole word, or anywhere for Japanese, Chinese and
+    Korean, which have no spaces ("オーウェンさん" names オーウェン)."""
+    name = name.strip()
+    if not name:
+        return False
+    if _CJK.search(name):
+        return name in text
+    return re.search(rf"\b{re.escape(name)}\b", text, re.IGNORECASE) is not None
+
+
 def _words(text: str) -> set[str]:
     return set(_tokens(text))
 
@@ -581,7 +596,7 @@ class ChronicleModule:
             if key.startswith(PLACE_PREFIX):
                 continue
             name = str(card.get("name") or self._names.get(key, key))
-            named = bool(re.search(rf"\b{re.escape(name)}\b", said, re.IGNORECASE))
+            named = any(_names_in(n, said) for n in [name, *(card.get("names") or [])])
             if key in present or named:
                 people.append((name.lower(), f"- {self._card_line(card, name)}"))
         blocks = []
@@ -633,6 +648,7 @@ class ChronicleModule:
                         "name": name or card.get("name") or self._names.get(key, key),
                         "score": int(card.get("score", 0)),
                         "summary": str(card.get("summary") or ""),
+                        "names": list(card.get("names") or []),
                     }
                 )
         memories = "\n\n".join(
@@ -697,6 +713,10 @@ class ChronicleModule:
                 card["score"] = clamp_affinity(int(card.get("score", 0)) + int(row["delta"]))
                 if str(row.get("summary") or "").strip():
                     card["summary"] = str(row["summary"]).strip()
+                if row.get("names") and not key.startswith(PLACE_PREFIX):
+                    known = list(card.get("names") or [])
+                    known += [n for n in row["names"] if n not in known]
+                    card["names"] = known[:MAX_OTHER_NAMES]
 
     def ensure_ready_for_turn(self) -> None:
         """Wait for a running card update (it never fails a turn)."""

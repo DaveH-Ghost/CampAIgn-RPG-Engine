@@ -51,8 +51,10 @@ def build_card_update_prompt(
         if key.startswith(PLACE_PREFIX):
             places.append(block)
         else:
+            others = ", ".join(str(n) for n in card.get("names") or []) or "(none yet)"
             people.append(
-                f"{block}\nWhen to emit +1: {plus_guidance(score, name)}"
+                f"{block}\nOther names: {others}"
+                f"\nWhen to emit +1: {plus_guidance(score, name)}"
                 f"\nWhen to emit -1: {minus_guidance(score, name)}"
             )
     identity = format_consolidation_identity_preamble(
@@ -81,7 +83,7 @@ def build_card_update_prompt(
 - Reply with one raw JSON object, starting with {{ and ending with }}, facts first:
   {{"facts": [one list of fact sentences per memory, in order: {memory_count} lists],
    "importance": [one number per memory, in order: {memory_count} numbers],
-   "cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...]}}
+   "cards": [{{"agent_id": "...", "name": "...", "names": ["..."], "delta": -2|-1|0|1|2, "summary": "..."}}, ...]}}
 """
     elif memory_count:
         importance_rules = f"""- Also rate each numbered memory's importance from 1 to 10: how much {agent_name} would
@@ -90,12 +92,12 @@ def build_card_update_prompt(
   (a fact learned about someone or the world, a plan, a promise, a first meeting). 9-10: big
   events that change things for {agent_name}.
 - Reply with one raw JSON object, starting with {{ and ending with }}:
-  {{"cards": [{{"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}}, ...],
+  {{"cards": [{{"agent_id": "...", "name": "...", "names": ["..."], "delta": -2|-1|0|1|2, "summary": "..."}}, ...],
    "importance": [one number per memory, in order: {memory_count} numbers]}}
 """
     else:
         importance_rules = """- Reply with one raw JSON array, starting with [ and ending with ]. Each item:
-  {"agent_id": "...", "name": "...", "delta": -2|-1|0|1|2, "summary": "..."}
+  {"agent_id": "...", "name": "...", "names": ["..."], "delta": -2|-1|0|1|2, "summary": "..."}
 """
     sections = []
     if people:
@@ -119,6 +121,10 @@ Rules:
   learned (job, where they work, habits, usual order, plans, what they are saving for, what they
   told you or asked you to keep quiet), promises and shared history. Keep what still holds from the
   current paragraph and add what is new; when space is tight, drop small talk first.
+- A person's "names": every other name {agent_name} might hear or read for them: surname, nickname,
+  title (like "Mr. Sato" or "田中さん"), and their name written in every language and script used in
+  these memories, with its common spellings (for example ヴィクター and ビクター for Victor). Keep the
+  ones already listed under "Other names". A place gets an empty list.
 - A place's paragraph: what it is like, what happened there, who you meet there.
 - Someone you only saw or heard about in these memories gets 0; still add anything you learned about them.
 - Use only the people, places and events in these memories. At most {max_chars} characters per paragraph.
@@ -169,6 +175,10 @@ def generate_card_updates(
     updates = parse_and_validate_affinity_updates(
         card_rows, candidates=cards, max_summary_chars=max_chars, allow_double_delta=True
     )
+    other_names = split_names(card_rows)
+    for row in updates:
+        if other_names.get(row["agent_id"]):
+            row["names"] = other_names[row["agent_id"]]
     tokens = None
     if response.total_tokens is not None:
         tokens = {
@@ -185,6 +195,25 @@ def generate_card_updates(
         tokens=tokens,
     )
     return updates, importance, facts
+
+
+def split_names(card_rows: str) -> dict[str, list[str]]:
+    """Each card's other names (Jan 2 2027: a Japanese question wrote Owen as オーウェン,
+    so his card never came up). Short strings only; anything odd is skipped."""
+    try:
+        rows = json.loads(card_rows)
+    except json.JSONDecodeError:
+        return {}
+    out: dict[str, list[str]] = {}
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("names"), list):
+            continue
+        names = [
+            str(n).strip() for n in row["names"] if isinstance(n, str) and 0 < len(n.strip()) <= 40
+        ]
+        if names:
+            out[str(row.get("agent_id", ""))] = list(dict.fromkeys(names))
+    return out
 
 
 def split_card_reply(raw: str, memory_count: int) -> tuple[str, list[int] | None]:
