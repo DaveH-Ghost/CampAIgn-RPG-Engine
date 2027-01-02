@@ -558,3 +558,15 @@ def test_card_update_asks_for_facts_and_reads_them():
     assert split_facts(reply, 2) == [["A."], ["B."]]
     assert split_facts(reply, 3) is None
     assert split_facts('{"cards": []}', 2) is None
+
+
+def test_keyword_search_reads_japanese():
+    # Jan 2 2027: no spaces, so a whole sentence was one word and never matched.
+    assert "宿題" in chron._words("オーウェンさんの宿題は何ページでしたか")
+    scores = chron._keyword_scores(
+        "宿題は何ページ？",
+        ["今日の宿題は四十二ページです", "ケーキがおいしい", "the cafe is busy", "雨が降っています"],
+        ["今日の宿題は四十二ページです", "ケーキがおいしい"],
+    )
+    assert scores[0] > 0 and scores[1] == 0
+    assert chron._words("Shinagawa office") == {"shinagawa", "office"}

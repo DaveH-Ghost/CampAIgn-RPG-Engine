@@ -87,6 +87,8 @@ QUERY_INSTRUCTION = (
 the memories); without it their search gets worse (model card)."""
 _YOU = re.compile(r"\byou\b", re.IGNORECASE)
 _WORD = re.compile(r"[^\W_]{3,}", re.UNICODE)
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]+")
+"""Japanese kana, Chinese characters and Korean hangul: written without spaces."""
 
 
 def estimate_tokens(text: str) -> int:
@@ -241,8 +243,18 @@ def _unpack(saved: Any) -> array | None:
     return _unit(saved)
 
 
+def _tokens(text: str) -> list[str]:
+    """The words keyword search compares: words of 3+ letters, and for Japanese,
+    Chinese and Korean (no spaces between words) every 2-character piece (Jan 2 2027:
+    a whole Japanese sentence counted as one word, so Japanese never matched)."""
+    out = [w.casefold() for w in _WORD.findall(_CJK.sub(" ", text))]
+    for run in _CJK.findall(text):
+        out += [run[i : i + 2] for i in range(len(run) - 1)] or [run]
+    return out
+
+
 def _words(text: str) -> set[str]:
-    return {w.casefold() for w in _WORD.findall(text)}
+    return set(_tokens(text))
 
 
 BM25_K1 = 1.2
@@ -268,8 +280,8 @@ def _keyword_scores(query: str, corpus: list[str], texts: list[str]) -> list[flo
 
     want = _words(query)
     weights = {w: weight(w) for w in want}
-    bodies = [[w.casefold() for w in _WORD.findall(text)] for text in texts]
-    average = sum(len(_WORD.findall(text)) for text in corpus) / total or 1.0
+    bodies = [_tokens(text) for text in texts]
+    average = sum(len(_tokens(text)) for text in corpus) / total or 1.0
     scores = []
     for words in bodies:
         length = len(words)
