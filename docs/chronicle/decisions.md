@@ -106,3 +106,7 @@
   harbor 2,118 → 1,917, Midway 2,646 → 2,471). v3 facts gave no extra saving and made card updates write
   about 2.5x more output (Midway ~30k → ~76k tokens per game); output costs about 4x input, so v3 costs
   more than it saves. Facts written by the card update duplicate the facts already on the cards.
+- **Jan 2, 2027: version 3 (facts) removed** (Dave). Same answers as version 2 on the same tapes, no saving
+  the harder crop alone doesn't give, about 2.5x more card-update output, and it kept a second copy of facts
+  the cards already hold. The code is kept at tag `chronicle-v3-facts-trial`. Old saves with "facts" load
+  fine (the field is ignored).

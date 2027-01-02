@@ -68,7 +68,6 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
         search=str(cfg.get("search", "mix")),
         cards=str(cfg.get("cards", True)).lower() not in ("false", "0", "off", "no"),
         crop=str(cfg.get("crop", True)).lower() not in ("false", "0", "off", "no"),
-        facts=str(cfg.get("facts", False)).lower() in ("true", "1", "on", "yes"),
     ),
 }
 
@@ -86,7 +85,7 @@ MODULE_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "rolling_summary": _SUMMARY_KEYS,
     "affinity": _SUMMARY_KEYS,
     "affinity_2": (*_SUMMARY_KEYS, "char_budget"),
-    "chronicle": ("budget", "search", "cards", "crop", "facts"),
+    "chronicle": ("budget", "search", "cards", "crop"),
 }
 
 

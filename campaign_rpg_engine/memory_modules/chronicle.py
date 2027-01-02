@@ -141,9 +141,6 @@ class ChronicleRound:
     """1-10 from the card update (Jan 1 2027); None until rated."""
     judged: bool = False
     """Already judged by the crop (it judges each memory once, so the desk doesn't flicker)."""
-    facts: list[str] | None = None
-    """Version 3 (Jan 2 2027, on trial): the memory's facts from the card update. Once the
-    memory leaves recent, the desk shows these instead of its lines; None until listed."""
 
     @property
     def place(self) -> str:
@@ -172,8 +169,6 @@ class ChronicleRound:
             data["importance"] = self.importance
         if self.judged:
             data["judged"] = True
-        if self.facts is not None:
-            data["facts"] = list(self.facts)
         return data
 
     @classmethod
@@ -191,7 +186,6 @@ class ChronicleRound:
             carded=bool(data.get("carded")),
             importance=data.get("importance"),
             judged=bool(data.get("judged")),
-            facts=list(data["facts"]) if data.get("facts") is not None else None,
         )
 
 
@@ -372,9 +366,6 @@ class ChronicleModule:
     vectors alone), "vector" (S1) or "keyword" (S3)."""
     cards: bool = True
     """Version 2's people and place cards; False is version 1."""
-    facts: bool = False
-    """Version 3, on trial: the card update lists each memory's facts, and a memory that
-    left recent shows only its facts (its vector still comes from the full text)."""
     crop: bool = True
     """Hide recent memories older than CROP_AFTER that neither fit now nor matter (Jan 1 2027
     replays: prompts 9-17% smaller, memory questions unchanged on two games)."""
@@ -529,9 +520,7 @@ class ChronicleModule:
         return head + ":"
 
     def _format_round(self, memory: ChronicleRound) -> str:
-        """As the desk shows it: version 3 shows an old memory's facts, not its lines."""
-        if self.facts and memory.dropped and memory.facts is not None:
-            return "\n".join([self._header(memory), *(f"- {fact}" for fact in memory.facts)])
+        """As the desk shows it."""
         return self._full_text(memory)
 
     def _full_text(self, memory: ChronicleRound) -> str:
@@ -539,9 +528,7 @@ class ChronicleModule:
         return "\n".join([self._header(memory), *(f"- {line}" for line in memory.lines)])
 
     def _search_text(self, memory: ChronicleRound) -> str:
-        """What keyword search reads: the facts once they replace the lines (v3)."""
-        if self.facts and memory.dropped and memory.facts is not None:
-            return "\n".join(memory.facts)
+        """What keyword search reads."""
         return memory.body()
 
     def _crop_recent(self) -> None:
@@ -719,7 +706,6 @@ class ChronicleModule:
                 appearance=str(self._owner.get("appearance") or ""),
                 other_agents=[tuple(o) for o in self._owner.get("others") or []],
                 memory_count=len(snapshot.extra["rounds"]),
-                want_facts=self.facts,
             )
         except Exception as exc:  # noqa: BLE001 - a failed memory call never breaks the game
             logger.warning("Chronicle card update failed; will retry later: %s", exc)
@@ -731,12 +717,9 @@ class ChronicleModule:
                 for memory in snapshot.extra["rounds"]:
                     memory.carded = False
                 return
-            updates, importance, *rest = result
-            facts = rest[0] if rest else None
+            updates, importance = result
             for memory, value in zip(snapshot.extra["rounds"], importance or [], strict=False):
                 memory.importance = value
-            for memory, listed in zip(snapshot.extra["rounds"], facts or [], strict=False):
-                memory.facts = listed
             for row in updates:
                 key = str(row["agent_id"])
                 card = self._cards.setdefault(key, {"score": 0, "summary": ""})
@@ -883,7 +866,6 @@ class ChronicleModule:
             "search": self.search,
             "cards": self.cards,
             "crop": self.crop,
-            "facts": self.facts,
             "card_data": self.cards_view(),
             "total_turns": self._total_turns,
             "now_clock": self._now_clock,
@@ -899,7 +881,6 @@ class ChronicleModule:
         self.search = str(data.get("search", "mix"))
         self.cards = bool(data.get("cards", True))
         self.crop = bool(data.get("crop", True))
-        self.facts = bool(data.get("facts", False))
         with self._lock:
             self._cards = {k: dict(v) for k, v in (data.get("card_data") or {}).items()}
         self._total_turns = int(data.get("total_turns", 0))
