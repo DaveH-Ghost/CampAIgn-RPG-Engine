@@ -110,3 +110,14 @@
   the harder crop alone doesn't give, about 2.5x more card-update output, and it kept a second copy of facts
   the cards already hold. The code is kept at tag `chronicle-v3-facts-trial`. Old saves with "facts" load
   fine (the field is ignored).
+- **Jan 2, 2027: forgetting, with a keep score** (Dave). Past `max_memories` (chronicle.toml `[forget]`,
+  or per character; 0 = no limit, the default for now) a character forgets old memories, lowest keep score
+  first: importance + 2 per time a lookup found it (up to 3) - 1 per 100 memories since it was made or last
+  found. Only memories that left recent and already went to a card update can go, so the newest always stay
+  and the gist lives on in the cards. A neighbour never counts as found. Age counts memories made, not game
+  rounds (rounds can be missing without a clock, and it tracks how much else happened).
+- **Jan 2, 2027: neighbours show only their header** (Dave): time, place and who, plus a line saying only
+  that much shows. A neighbour that is also a find shows in full; recent memories are never neighbours.
+- **Jan 2, 2027: failed or found-nothing steps make no memory line** (`nothing_happened`): "That object does
+  not exist.", "You don't see anything like that to look at.", out of reach, listening to a line already
+  heard. The character is still told and witnesses still see the passive line.

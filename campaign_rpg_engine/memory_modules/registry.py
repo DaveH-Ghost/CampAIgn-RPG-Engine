@@ -15,6 +15,7 @@ from campaign_rpg_engine.memory_modules.affinity_2 import (
 )
 from campaign_rpg_engine.memory_modules.base import MemoryModule
 from campaign_rpg_engine.memory_modules.chronicle import DEFAULT_BUDGET as CHRONICLE_DEFAULT_BUDGET
+from campaign_rpg_engine.memory_modules.chronicle import MAX_MEMORIES as CHRONICLE_MAX_MEMORIES
 from campaign_rpg_engine.memory_modules.chronicle import ChronicleModule
 from campaign_rpg_engine.memory_modules.recent_turns import (
     DEFAULT_WINDOW,
@@ -68,6 +69,7 @@ _BUILTIN_REGISTRY: dict[str, ModuleFactory] = {
         search=str(cfg.get("search", "mix")),
         cards=str(cfg.get("cards", True)).lower() not in ("false", "0", "off", "no"),
         crop=str(cfg.get("crop", True)).lower() not in ("false", "0", "off", "no"),
+        max_memories=int(cfg.get("max_memories", CHRONICLE_MAX_MEMORIES)),
     ),
 }
 
@@ -85,7 +87,7 @@ MODULE_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "rolling_summary": _SUMMARY_KEYS,
     "affinity": _SUMMARY_KEYS,
     "affinity_2": (*_SUMMARY_KEYS, "char_budget"),
-    "chronicle": ("budget", "search", "cards", "crop"),
+    "chronicle": ("budget", "search", "cards", "crop", "max_memories"),
 }
 
 

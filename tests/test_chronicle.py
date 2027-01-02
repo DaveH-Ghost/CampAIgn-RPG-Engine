@@ -363,6 +363,7 @@ def test_template_config_keeps_text_and_switch_settings():
         "search": "keyword",
         "cards": False,
         "crop": True,
+        "max_memories": 0,
     }
 
 
@@ -586,7 +587,12 @@ def test_keyword_search_reads_japanese():
     assert "宿題" in chron._words("オーウェンさんの宿題は何ページでしたか")
     scores = chron._keyword_scores(
         "宿題は何ページ？",
-        ["今日の宿題は四十二ページです", "ケーキがおいしい", "the cafe is busy", "雨が降っています"],
+        [
+            "今日の宿題は四十二ページです",
+            "ケーキがおいしい",
+            "the cafe is busy",
+            "雨が降っています",
+        ],
         ["今日の宿題は四十二ページです", "ケーキがおいしい"],
     )
     assert scores[0] > 0 and scores[1] == 0
@@ -601,10 +607,19 @@ def test_other_names_bring_up_a_card():
     assert chron._names_in("オーエン", "オーウェンさんの会社は？")  # one name, two spellings
     assert chron._names_in("ビクター", "ヴィクターさん") and not chron._names_in("ケンジ", "ケーキ")
     module = chron.ChronicleModule()
-    module._cards = {"agent_owen": {"name": "Owen", "score": 1, "summary": "Designs trains.",
-                                    "names": ["オーウェン", "オーエン"]}}
-    module._rounds = [chron.ChronicleRound(round=1, clock=None, area="bench",
-                                           lines=["A friend asks: 「オーエンさんの仕事は？」"])]
+    module._cards = {
+        "agent_owen": {
+            "name": "Owen",
+            "score": 1,
+            "summary": "Designs trains.",
+            "names": ["オーウェン", "オーエン"],
+        }
+    }
+    module._rounds = [
+        chron.ChronicleRound(
+            round=1, clock=None, area="bench", lines=["A friend asks: 「オーエンさんの仕事は？」"]
+        )
+    ]
     assert "Designs trains." in "\n".join(module._card_blocks(set()))
     module._rounds[0].lines = ["A friend asks about the weather."]
     assert "Designs trains." not in "\n".join(module._card_blocks(set()))
@@ -614,19 +629,43 @@ def test_card_update_reads_and_keeps_other_names():
     from campaign_rpg_engine.llm.chronicle_update import build_card_update_prompt, split_names
 
     prompt = build_card_update_prompt(
-        agent_name="Kenji", memories="Memory 1: ...", max_chars=500,
-        cards=[{"agent_id": "agent_owen", "name": "Owen", "score": 0, "summary": "",
-                "names": ["オーエン"]}],
+        agent_name="Kenji",
+        memories="Memory 1: ...",
+        max_chars=500,
+        cards=[
+            {
+                "agent_id": "agent_owen",
+                "name": "Owen",
+                "score": 0,
+                "summary": "",
+                "names": ["オーエン"],
+            }
+        ],
     )
     assert "Other names: オーエン" in prompt and '"names"' in prompt
     rows = '[{"agent_id": "agent_owen", "names": ["オーウェン", "オーウェン", 5, ""]}, {"agent_id": "x"}]'
     assert split_names(rows) == {"agent_owen": ["オーウェン"]}
     assert split_names("not json") == {}
     module = chron.ChronicleModule()
-    module._cards = {"agent_owen": {"name": "Owen", "score": 0, "summary": "", "names": ["オーエン"]}}
+    module._cards = {
+        "agent_owen": {"name": "Owen", "score": 0, "summary": "", "names": ["オーエン"]}
+    }
     snapshot = type("S", (), {"extra": {"rounds": []}})()
-    module._apply_cards(([{"agent_id": "agent_owen", "name": "Owen", "delta": 0, "summary": "",
-                           "names": ["オーウェン", "オーエン"]}], None), snapshot)
+    module._apply_cards(
+        (
+            [
+                {
+                    "agent_id": "agent_owen",
+                    "name": "Owen",
+                    "delta": 0,
+                    "summary": "",
+                    "names": ["オーウェン", "オーエン"],
+                }
+            ],
+            None,
+        ),
+        snapshot,
+    )
     assert module._cards["agent_owen"]["names"] == ["オーエン", "オーウェン"]
 
 
@@ -642,3 +681,178 @@ def test_nothing_happened_is_saved_with_a_turn_step():
     plain = TurnStep("look", "r", None, None, "You looked at Pip.")
     assert "nothing_happened" not in serialize_turn_step(plain)
     assert not deserialize_turn_step(serialize_turn_step(plain)).nothing_happened
+
+
+# -- forgetting (Jan 2 2027) -----------------------------------------------------
+
+
+def _old(made, importance=5, *, carded=True, dropped=True, area="yard", **extra):
+    return chron.ChronicleRound(
+        round=made,
+        clock=None,
+        area=area,
+        lines=[f"Memory {made}."],
+        dropped=dropped,
+        carded=carded,
+        importance=importance,
+        made=made,
+        **extra,
+    )
+
+
+def test_keep_score_matches_the_formula():
+    module = chron.ChronicleModule()
+    module._made = 500
+    weather = _old(100, 2)  # never recalled, 400 memories ago
+    big = _old(200, 8)
+    detail = _old(10, 3, recalls=2, last_recalled=450)
+    fresh = _old(480, 7)
+    module._rounds = [weather, big, detail, fresh]
+    assert module.keep_score(weather) == 2 - 4
+    assert module.keep_score(big) == 8 - 3
+    assert module.keep_score(detail) == 3 + 4 - 0.5  # each recall resets the clock
+    assert module.keep_score(fresh) == 7 - 0.2
+    assert module.keep_score(_old(500, 1, recalls=9, last_recalled=500)) == 1 + 6  # at most 3
+
+
+def test_an_unrated_memory_uses_the_usual_importance():
+    module = chron.ChronicleModule()
+    module._made = 10
+    module._rounds = [_old(1, 2), _old(2, 6), _old(3, 8), _old(10, None)]
+    assert module.keep_score(module._rounds[-1]) == 6  # the median, no age yet
+    module._rounds = [_old(10, None)]
+    assert module.keep_score(module._rounds[0]) == chron.UNRATED_IMPORTANCE
+
+
+def test_no_limit_forgets_nothing():
+    module = chron.ChronicleModule()
+    assert module.max_memories == 0
+    module._rounds = [_old(n, 1) for n in range(1, 301)]
+    module._made = 300
+    module._forget()
+    assert len(module._rounds) == 300
+
+
+def test_only_old_carded_memories_are_forgotten_lowest_score_first():
+    module = chron.ChronicleModule(max_memories=4)
+    module._made = 400
+    big = _old(50, 9)  # 9 - 3.5 = 5.5
+    low = _old(60, 1)  # 1 - 3.4 = -2.4: goes first
+    recalled = _old(70, 1, recalls=3, last_recalled=390)  # 1 + 6 - 0.1 = 6.9
+    not_carded = _old(80, 1, carded=False)  # its card update hasn't run: stays
+    recent = _old(90, 1, dropped=False)  # still recent: stays
+    module._rounds = [big, low, recalled, not_carded, recent]
+    module._forget()
+    assert module._rounds == [big, recalled, not_carded, recent]
+    module.max_memories = 3
+    module._forget()
+    assert module._rounds == [recalled, not_carded, recent]  # big (5.5) before recalled (6.9)
+    module.max_memories = 1
+    module._forget()
+    assert module._rounds == [not_carded, recent]  # nothing else can go: it waits over the limit
+
+
+def test_ties_forget_the_older_memory_first():
+    module = chron.ChronicleModule(max_memories=2)
+    module._made = 7
+    older, newer = _old(5, 4), _old(6, 4)
+    module._rounds = [older, newer, _old(7, 4, dropped=False)]
+    module.keep_score = lambda memory, median=None: 1.0  # the same keep score
+    module._forget()
+    assert older not in module._rounds and newer in module._rounds
+
+
+def test_version_1_without_cards_can_forget_uncarded_memories():
+    module = chron.ChronicleModule(cards=False, max_memories=1)
+    module._made = 3
+    module._rounds = [_old(1, None, carded=False), _old(2, None, carded=False, dropped=False)]
+    module._forget()
+    assert len(module._rounds) == 1 and not module._rounds[0].dropped
+
+
+def test_a_find_counts_as_a_recall_but_a_neighbour_never_does():
+    module, rounds = _trail_scene()
+    home, track, market, cafe = rounds
+    for n, memory in enumerate(rounds, start=1):
+        memory.made = n
+    module._made = 4
+    module._scores = lambda rs: [1.0 if r is track else 0.0 for r in rs]
+    module.render(None)
+    module.render(None)  # the same round, shown twice: one recall
+    assert (track.recalls, track.last_recalled) == (1, 4)
+    assert home.recalls == 0 and market.recalls == 0 and home.last_recalled is None
+    module._made = 5
+    module.render(None)
+    assert (track.recalls, track.last_recalled) == (2, 5)
+
+
+def test_forgetting_state_is_saved_and_old_saves_load():
+    module = chron.ChronicleModule(max_memories=40)
+    module._rounds = [_old(1, 3, recalls=2, last_recalled=7), _old(2, 5)]
+    module._made = 9
+    back = chron.ChronicleModule()
+    back.restore_state(module.export_state())
+    assert back.max_memories == 40 and back._made == 9
+    assert (back._rounds[0].recalls, back._rounds[0].last_recalled, back._rounds[0].made) == (
+        2,
+        7,
+        1,
+    )
+    old_save = module.export_state()
+    del old_save["made"], old_save["max_memories"]
+    for row in old_save["rounds"]:
+        del row["made"]
+    back.restore_state(old_save)
+    assert [r.made for r in back._rounds] == [1, 2] and back._made == 2
+    assert back.max_memories == chron.MAX_MEMORIES
+
+
+def test_max_memories_comes_from_the_template_and_settings_file(tmp_path):
+    from campaign_rpg_engine.memory_modules.registry import create_module, export_module_config
+
+    module = create_module("chronicle", max_memories="40")
+    assert module.max_memories == 40
+    assert export_module_config(module)["max_memories"] == 40
+    with pytest.raises(ValueError):
+        chron.ChronicleModule(max_memories=-1)
+    settings = tmp_path / "chronicle.toml"
+    settings.write_text("[forget]\nmax_memories = 200\nage_per_point = 50\n", encoding="utf-8")
+    assert chron._load_settings(settings)["forget"] == {"max_memories": 200, "age_per_point": 50}
+    assert (chron.RECALL_POINTS, chron.RECALL_MAX, chron.AGE_PER_POINT) == (2, 3, 100)
+
+
+def test_a_long_game_stays_under_the_limit_and_keeps_what_keeps_coming_up(monkeypatch):
+    def flat(*, cards, memory_count=0, **_kw):  # every memory rated 2: only recalls differ
+        rows = [
+            {"agent_id": c["agent_id"], "name": c["name"], "delta": 0, "summary": "n"}
+            for c in cards
+        ]
+        return rows, [2] * memory_count
+
+    monkeypatch.setattr("campaign_rpg_engine.llm.chronicle_update.generate_card_updates", flat)
+    session, explorer, pip, ottilie = _scene(budget=600)  # small desk: memories age out fast
+    ids = (explorer, pip, ottilie)
+    module = _module(session, pip)
+    module.max_memories = 40
+    _round(session, ids, explorer={"say": "The vault code is 4417.", "to": [pip]})
+    for n in range(300):
+        line = f"Chore number {n} is done, the crates are stacked."
+        if n % 25 == 0:
+            line = f"Is the vault code still 4417? Chore {n} is done."  # brings it back up
+        _round(session, ids, explorer={"say": line, "to": [pip]})
+        _desk(session, pip)  # the desk is shown every turn in a game: lookups happen here
+        memories = module.rounds()
+        can_go = [r for r in memories if r.dropped and r.carded and r is not module._rounds[-1]]
+        assert len(memories) <= 40 or not can_go  # over only while nothing can go
+        assert len(memories) <= 40 + chron.CARD_EVERY + 8  # never far over
+        made = [r.made for r in module._rounds]
+        assert made == sorted(made) and len(set(made)) == len(made)
+    memories = module.rounds()
+    assert len(memories) <= 40 + chron.CARD_EVERY
+    assert "Chore number 299" in _desk(session, pip)  # the newest always stay
+    assert any("The vault code is 4417." in r.body() for r in memories)  # found again: kept
+    assert not any("Chore number 3 " in r.body() for r in memories)  # old filler: forgotten
+    assert module._made == 301
+    back = chron.ChronicleModule()
+    back.restore_state(module.export_state())
+    assert back.rounds() == memories and back.max_memories == 40

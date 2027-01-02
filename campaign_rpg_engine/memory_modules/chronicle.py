@@ -96,6 +96,18 @@ CROP_FIT = float(_CROP_SETTINGS.get("fit", 1.0))
 """A judged memory stays if its fit with now is CROP_STRONG+ spreads above average, or
 CROP_FIT+ with importance at or above the character's median; otherwise it's hidden (can
 come back by search). CROP_FIT was 0.6 until Jan 1 2027. All three are set in chronicle.toml."""
+_FORGET_SETTINGS = _load_settings().get("forget", {})
+MAX_MEMORIES = int(_FORGET_SETTINGS.get("max_memories", 0))
+"""Forgetting (Jan 2 2027, Dave): past this many memories a character forgets old ones,
+lowest keep score first. 0 is no limit. Set in chronicle.toml; each character's
+``max_memories`` can differ."""
+RECALL_POINTS = float(_FORGET_SETTINGS.get("recall_points", 2))
+RECALL_MAX = int(_FORGET_SETTINGS.get("recall_max", 3))
+AGE_PER_POINT = float(_FORGET_SETTINGS.get("age_per_point", 100))
+"""Keep score = importance + RECALL_POINTS per recall (counting up to RECALL_MAX)
+- 1 per AGE_PER_POINT memories made since the memory was made or last recalled."""
+UNRATED_IMPORTANCE = 5
+"""Keep score importance for a memory never rated, when the character has no rated ones."""
 TRAIL_LINE = "(only the time, place and who was there are shown for this memory)"
 """Under a neighbour's header on the desk (Jan 2 2027)."""
 PLACES_SHOWN = 5
@@ -145,6 +157,12 @@ class ChronicleRound:
     """1-10 from the card update (Jan 1 2027); None until rated."""
     judged: bool = False
     """Already judged by the crop (it judges each memory once, so the desk doesn't flicker)."""
+    made: int = 0
+    """When it was made, counted in the character's memories (the module's ``_made``)."""
+    recalls: int = 0
+    """Times a lookup found it (a neighbour never counts)."""
+    last_recalled: int | None = None
+    """When a lookup last found it, counted like ``made``."""
 
     @property
     def place(self) -> str:
@@ -173,6 +191,11 @@ class ChronicleRound:
             data["importance"] = self.importance
         if self.judged:
             data["judged"] = True
+        data["made"] = self.made
+        if self.recalls:
+            data["recalls"] = self.recalls
+        if self.last_recalled is not None:
+            data["last_recalled"] = self.last_recalled
         return data
 
     @classmethod
@@ -190,6 +213,9 @@ class ChronicleRound:
             carded=bool(data.get("carded")),
             importance=data.get("importance"),
             judged=bool(data.get("judged")),
+            made=int(data.get("made") or 0),
+            recalls=int(data.get("recalls") or 0),
+            last_recalled=data.get("last_recalled"),
         )
 
 
@@ -273,8 +299,18 @@ MAX_OTHER_NAMES = 12
 """How many other names and spellings a person's card keeps (Jan 2 2027)."""
 
 
-_KANA_SPELLINGS = (("ー", ""), ("・", ""), ("ウィ", "イ"), ("ウェ", "エ"), ("ウォ", "オ"),
-                   ("ヴァ", "バ"), ("ヴィ", "ビ"), ("ヴェ", "ベ"), ("ヴォ", "ボ"), ("ヴ", "ブ"))
+_KANA_SPELLINGS = (
+    ("ー", ""),
+    ("・", ""),
+    ("ウィ", "イ"),
+    ("ウェ", "エ"),
+    ("ウォ", "オ"),
+    ("ヴァ", "バ"),
+    ("ヴィ", "ビ"),
+    ("ヴェ", "ベ"),
+    ("ヴォ", "ボ"),
+    ("ヴ", "ブ"),
+)
 """Katakana spellings of one foreign name that differ only by long-vowel marks or
 these sound pairs (Jan 2 2027: the card listed オーエン, a question wrote オーウェン)."""
 
@@ -373,9 +409,13 @@ class ChronicleModule:
     crop: bool = True
     """Hide recent memories older than CROP_AFTER that neither fit now nor matter (Jan 1 2027
     replays: prompts 9-17% smaller, memory questions unchanged on two games)."""
+    max_memories: int = MAX_MEMORIES
+    """Forget old memories past this many (0: no limit; default from chronicle.toml)."""
 
     _rounds: list[ChronicleRound] = field(default_factory=list, repr=False)
     _total_turns: int = field(default=0, repr=False)
+    _made: int = field(default=0, repr=False)
+    """Memories made so far (the clock forgetting counts age with)."""
     _now_clock: int | None = field(default=None, repr=False)
     _dealt: list[tuple[int | None, str, str]] = field(default_factory=list, repr=False)
     """(round, area, agent id) for each time the character dealt with someone (M6)."""
@@ -394,6 +434,8 @@ class ChronicleModule:
         validate_budget(self.budget)
         if self.search not in SEARCH_MODES:
             raise ValueError(f"Chronicle search must be one of {', '.join(SEARCH_MODES)}.")
+        if self.max_memories < 0:
+            raise ValueError("Chronicle max_memories must be 0 (no limit) or more.")
 
     # -- recording -------------------------------------------------------------
 
@@ -410,8 +452,12 @@ class ChronicleModule:
             return last
         if last is not None:
             self._close(last)
-        current = ChronicleRound(round=round_number, clock=clock, area=area, zone=_zone(zones))
+        self._made += 1
+        current = ChronicleRound(
+            round=round_number, clock=clock, area=area, zone=_zone(zones), made=self._made
+        )
         self._rounds.append(current)
+        self._forget()  # after the new round, so the count with it stays within the limit
         return current
 
     def _close(self, done: ChronicleRound) -> None:
@@ -510,6 +556,56 @@ class ChronicleModule:
 
     # -- the desk --------------------------------------------------------------
 
+    def keep_score(self, memory: ChronicleRound, median: float | None = None) -> float:
+        """How much a memory is worth keeping (Dave, Jan 2 2027): importance, plus
+        RECALL_POINTS per time a lookup found it (up to RECALL_MAX), minus one per
+        AGE_PER_POINT memories since it was made or last found."""
+        if memory.importance is not None:
+            importance = float(memory.importance)
+        else:
+            importance = median if median is not None else self._median_importance()
+        recalled = min(memory.recalls, RECALL_MAX) * RECALL_POINTS
+        last_used = max(memory.made, memory.last_recalled or 0)
+        age = max(0, self._made - last_used) / AGE_PER_POINT
+        return importance + recalled - age
+
+    def _median_importance(self) -> float:
+        rated = sorted(r.importance for r in self._rounds if r.importance is not None)
+        if not rated:
+            return float(UNRATED_IMPORTANCE)
+        half = len(rated) // 2
+        return float(rated[half] if len(rated) % 2 else (rated[half - 1] + rated[half]) / 2)
+
+    def _forget(self) -> None:
+        """Past ``max_memories``, forget the lowest keep scores first. Only memories
+        that left recent and already went to a card update can go, so the newest
+        memories always stay and a forgotten memory's gist lives on in the cards
+        (version 1, without cards: any memory that left recent).
+        If too few can go, the rest wait (the count may pass the limit for a while)."""
+        if not self.max_memories:
+            return
+        current = self._rounds[-1] if self._rounds else None
+        memories = [r for r in self._rounds if r.lines or r is current]  # the new one counts
+        over = len(memories) - self.max_memories
+        if over <= 0:
+            return
+        median = self._median_importance()
+        can_go = [
+            r for r in memories if r.dropped and (r.carded or not self.cards) and r is not current
+        ]
+        can_go.sort(key=lambda r: (self.keep_score(r, median), r.made))
+        gone = {id(r) for r in can_go[:over]}
+        if gone:
+            self._rounds = [r for r in self._rounds if id(r) not in gone]
+
+    def _note_recalls(self, hits: list[ChronicleRound]) -> None:
+        """A lookup found these: count it once per memory made (showing the desk twice
+        in one round counts once). Neighbours are never passed here."""
+        for memory in hits:
+            if memory.last_recalled != self._made:
+                memory.recalls += 1
+                memory.last_recalled = self._made
+
     def _round_tokens(self, memory: ChronicleRound) -> int:
         return estimate_tokens(self._format_round(memory))
 
@@ -584,6 +680,7 @@ class ChronicleModule:
         if self._rounds:
             shown = {id(r) for r in self._rounds if not r.dropped and r.lines}
             hits, trail = self._lookup_split()
+            self._note_recalls(hits)
             shown |= {id(r) for r in hits}
             trail_ids = {id(r) for r in trail} - shown
             blocks = [
@@ -897,8 +994,10 @@ class ChronicleModule:
             "search": self.search,
             "cards": self.cards,
             "crop": self.crop,
+            "max_memories": self.max_memories,
             "card_data": self.cards_view(),
             "total_turns": self._total_turns,
+            "made": self._made,
             "now_clock": self._now_clock,
             "rounds": [r.to_dict() for r in self._rounds],
             "dealt": [list(d) for d in self._dealt],
@@ -912,11 +1011,16 @@ class ChronicleModule:
         self.search = str(data.get("search", "mix"))
         self.cards = bool(data.get("cards", True))
         self.crop = bool(data.get("crop", True))
+        self.max_memories = int(data.get("max_memories", MAX_MEMORIES))
         with self._lock:
             self._cards = {k: dict(v) for k, v in (data.get("card_data") or {}).items()}
         self._total_turns = int(data.get("total_turns", 0))
         self._now_clock = data.get("now_clock")
         self._rounds = [ChronicleRound.from_dict(r) for r in data.get("rounds", [])]
+        if "made" not in data:  # saved before forgetting (Jan 2 2027): number them in order
+            for number, memory in enumerate(self._rounds, start=1):
+                memory.made = number
+        self._made = int(data.get("made", len(self._rounds)))
         self._dealt = [(d[0], d[1], d[2]) for d in data.get("dealt", [])]
         self._names = dict(data.get("names", {}))
         self._present = set(data.get("present", []))

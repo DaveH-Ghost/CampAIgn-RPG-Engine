@@ -13,3 +13,17 @@ strong = 1.5     # default 1.5
 
 # ...or if it fits at least this well and its importance is at or above the character's usual.
 fit = 1.0        # default 1.0 (was 0.6 before Jan 1 2027)
+
+[forget]
+# Forgetting keeps a character's memories from growing forever (for games with many characters).
+# Only old memories can go: ones that left the recent rounds and are already on the cards.
+
+# Past this many memories, the lowest keep scores are forgotten first. 0 means no limit.
+max_memories = 0       # default 0 (CampAIgn keeps everything for now)
+
+# Keep score = importance + recall_points for each time a lookup found the memory
+# (counting up to recall_max times) - 1 for every age_per_point memories made since
+# the memory was made or last found. Being brought in as a neighbour never counts.
+recall_points = 2      # default 2
+recall_max = 3         # default 3
+age_per_point = 100    # default 100
