@@ -64,4 +64,5 @@
 - Forgetting (Dave, Jan 1 2027): a per-agent memory limit in chronicle.toml for games with many agents.
   Only old, hidden, already-carded memories can go; lowest keep score first: importance + 2 per lookup
   recall (up to 3) - 1 per 100 rounds since made or last recalled. Watch out: a memory that is the only
-  record of a visit keeps the trail together.
+  record of a visit keeps the trail together. Only a real find counts as a recall: being brought in as
+  a neighbour never refreshes "last used" or adds to the recall count.
