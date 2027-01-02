@@ -55,18 +55,12 @@
   can't ("what did you do yesterday?"). Needs a phrase table per language (language game). Add when the
   score's time questions show the need.
 - Weekdays (future): an optional "Day 1 is a Monday" clock setting. Dropped for now (Dave, Dec 30).
-
-- Neighbours as headers only (Dave, Jan 1 2027): a lookup's before/after neighbour is there for the
-  trail (where you were before and after), so show only its time, place and who, with a placeholder
-  line under it ("(only the time and place of this memory are shown)") so two headers never run
-  together. A neighbour that is also a real find, or already on the desk, shows in full; recent
-  memories are never neighbours (already so). Test on the replays and the puzzle room.
-- Forgetting (Dave, Jan 1 2027): a per-agent memory limit in chronicle.toml for games with many agents.
-  Only old, hidden, already-carded memories can go; lowest keep score first: importance + 2 per lookup
-  recall (up to 3) - 1 per 100 rounds since made or last recalled. Watch out: a memory that is the only
-  record of a visit keeps the trail together. Only a real find counts as a recall: being brought in as
-  a neighbour never refreshes "last used" or adds to the recall count.
-- Leave engine replies out of memories (Dave, Jan 2 2027): a character's own "You listen to X." and
-  feedback lines such as "You don't notice anything more about X.", "You don't see anything like that to
-  look at." and "That object does not exist." are stored as memory lines today (14 of them on 7 late
-  desks). They are replies to an action, not events: leave them out when the memory is made.
+- Built Jan 2 2027 (see decisions.md): neighbours as headers only, forgetting with a keep score,
+  leaving failed or found-nothing steps out of memories.
+- On hold (Dave, Jan 2 2027): **line picking**: show an old memory without its filler lines (emotes,
+  pure goodbyes), picked by the free keyword scoring. Needs care and testing.
+- On hold (Dave, Jan 2 2027): **card updates write only what's new** instead of rewriting the whole
+  paragraph every 8 rounds (the biggest output cost found). Needs more design.
+- Dropped (Dave, Jan 2 2027): spotting repeat memories. A useless memory that only comes up as a
+  neighbour is never refreshed, so forgetting takes it in time. Also dropped: moving old memories to
+  disk; memories should stay small enough that it never matters (be smart with RAM).
