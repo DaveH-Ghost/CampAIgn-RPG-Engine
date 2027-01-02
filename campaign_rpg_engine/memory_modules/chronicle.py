@@ -26,8 +26,10 @@ import math
 import re
 import struct
 import threading
+import tomllib
 from array import array
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from campaign_rpg_engine.area_event import AREA_EVENT_ACTOR_ID
@@ -69,13 +71,29 @@ CARD_EVERY = 8
 """Rounds between card updates (R2)."""
 CARD_MAX_CHARS = 500
 """Longest card paragraph."""
-CROP_AFTER = 5
-"""Crop (Jan 1 2027, on by default): recent memories older than the newest 5 are judged once."""
-CROP_STRONG = 1.5
-CROP_FIT = 0.6
-"""A judged memory stays if its fit with now is 1.5+ spreads above average, or 0.6+ with
-importance at or above the character's median; otherwise it's hidden (can come back by
-search). Picked on Midway, checked on the harbor game."""
+SETTINGS_FILE = Path(__file__).with_name("chronicle.toml")
+"""Chronicle's tunable numbers (the crop for now); a missing file or line uses the defaults here."""
+
+
+def _load_settings(path: Path = SETTINGS_FILE) -> dict[str, Any]:
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        logger.warning("Chronicle settings file unreadable, using defaults: %s", exc)
+        return {}
+
+
+_CROP_SETTINGS = _load_settings().get("crop", {})
+CROP_AFTER = int(_CROP_SETTINGS.get("after", 3))
+"""Crop (on by default): recent memories older than the newest CROP_AFTER are judged once.
+Was 5 until Jan 1 2027; 3 measured the same on three games with 6-11% less memory per turn."""
+CROP_STRONG = float(_CROP_SETTINGS.get("strong", 1.5))
+CROP_FIT = float(_CROP_SETTINGS.get("fit", 1.0))
+"""A judged memory stays if its fit with now is CROP_STRONG+ spreads above average, or
+CROP_FIT+ with importance at or above the character's median; otherwise it's hidden (can
+come back by search). CROP_FIT was 0.6 until Jan 1 2027. All three are set in chronicle.toml."""
 PLACES_SHOWN = 5
 """Most recent places with a card on the desk (A3)."""
 PLACE_PREFIX = "place:"

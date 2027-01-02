@@ -99,3 +99,10 @@
   searchable). Replays, crop off vs on: Midway prompt median 6,840 → 6,006 tokens (second half 7,346 →
   6,744), memory questions 25/25 both; harbor (second recorded game) 4,068 → 3,685 (second half 5,160 →
   4,273), memory questions 20/22 both. Prompt caching not measured yet.
+- **Jan 1, 2027: harder crop by default, numbers in `memory_modules/chronicle.toml`** (Dave). Crop after 3
+  (was 5), fit 1.0 (was 0.6), strong 1.5. Two replays each on Japanese lesson, harbor and Midway tapes:
+  normal crop vs harder crop with v3 facts vs harder crop alone. Memory questions the same within replay
+  noise for all three; memory tokens per turn 6-11% lower with either harder crop (Japanese 2,003 → 1,787,
+  harbor 2,118 → 1,917, Midway 2,646 → 2,471). v3 facts gave no extra saving and made card updates write
+  about 2.5x more output (Midway ~30k → ~76k tokens per game); output costs about 4x input, so v3 costs
+  more than it saves. Facts written by the card update duplicate the facts already on the cards.

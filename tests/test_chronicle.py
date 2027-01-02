@@ -468,6 +468,8 @@ def test_crop_hides_older_recent_memories_that_neither_fit_nor_matter(monkeypatc
         return [[1.0, 0.0, 0.0] if "boat" in t else [0.0, 1.0, 0.2] for t in texts]
 
     monkeypatch.setattr("campaign_rpg_engine.llm.client.get_embeddings", fake)
+    monkeypatch.setattr(chron, "CROP_AFTER", 5)  # the numbers this scene was built for
+    monkeypatch.setattr(chron, "CROP_FIT", 0.6)
     module = chron.ChronicleModule(crop=True)
     old = [
         ("The boat launch is Thursday.", 7),  # fits now and matters: stays
@@ -505,6 +507,16 @@ def test_crop_is_on_by_default_and_saved():
     from campaign_rpg_engine.memory_modules.registry import create_module
 
     assert create_module("chronicle", crop="off").crop is False
+
+
+def test_crop_numbers_come_from_the_settings_file(tmp_path):
+    assert (chron.CROP_AFTER, chron.CROP_STRONG, chron.CROP_FIT) == (3, 1.5, 1.0)
+    settings = tmp_path / "chronicle.toml"
+    settings.write_text("[crop]\nafter = 4\n", encoding="utf-8")
+    assert chron._load_settings(settings) == {"crop": {"after": 4}}
+    assert chron._load_settings(tmp_path / "missing.toml") == {}
+    settings.write_text("[crop\n", encoding="utf-8")
+    assert chron._load_settings(settings) == {}  # a broken file falls back to the defaults
 
 
 def test_version_3_shows_only_facts_for_old_memories(monkeypatch):

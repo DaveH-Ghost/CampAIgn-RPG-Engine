@@ -1,0 +1,15 @@
+# Chronicle settings. Change a number here to tune Chronicle for every game.
+# A missing file or a missing line uses the default written next to it.
+
+[crop]
+# The crop hides older recent memories that neither fit the moment nor matter much.
+# A hidden memory is still stored, still shapes the cards, and can come back by search.
+
+# The newest this-many memories are always kept. Older ones are judged once.
+after = 3        # default 3 (was 5 before Jan 1 2027)
+
+# A judged memory stays if it fits the moment at least this well (spreads above average)...
+strong = 1.5     # default 1.5
+
+# ...or if it fits at least this well and its importance is at or above the character's usual.
+fit = 1.0        # default 1.0 (was 0.6 before Jan 1 2027)
