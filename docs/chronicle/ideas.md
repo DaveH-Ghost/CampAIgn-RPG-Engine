@@ -66,3 +66,7 @@
   recall (up to 3) - 1 per 100 rounds since made or last recalled. Watch out: a memory that is the only
   record of a visit keeps the trail together. Only a real find counts as a recall: being brought in as
   a neighbour never refreshes "last used" or adds to the recall count.
+- Leave engine replies out of memories (Dave, Jan 2 2027): a character's own "You listen to X." and
+  feedback lines such as "You don't notice anything more about X.", "You don't see anything like that to
+  look at." and "That object does not exist." are stored as memory lines today (14 of them on 7 late
+  desks). They are replies to an action, not events: leave them out when the memory is made.
