@@ -254,11 +254,6 @@ def test_mixed_search_ranks_by_both_lists():
     # Round 0 is found by both lists; round 1 tops vectors only; round 2 tops keywords only.
     mixed = chron._rank_mix([0.8, 0.9, 0.0], [2.0, 0.0, 3.0])
     assert mixed[0] > mixed[1] and mixed[0] > mixed[2]
-    # A keyword-only find ranks below a vector-only find (keywords count half).
-    assert mixed[1] > mixed[2]
-    # Both lists found round 0 in the same place: the keyword share is half the vector's.
-    both = chron._rank_mix([0.9], [1.0])
-    assert both[0] == pytest.approx(1.5 / (chron.RANK_MIX_K + 1))
     with pytest.raises(ValueError):
         chron.ChronicleModule(search="magic")
 

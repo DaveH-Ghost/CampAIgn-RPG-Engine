@@ -300,24 +300,15 @@ RANK_MIX_K = 60
 swamping the rest."""
 
 
-KEYWORD_WEIGHT = 0.5
-"""How much the keyword rank counts next to the vector rank (Jan 2 2027). At equal
-weight, any old memory sharing one rare word with now (even a word from the scene
-text, not the question) beat the best match by meaning: a question in Japanese lost
-its answers to English memories that shared "bench" or "text". Offline check on the
-saved questions: Japanese 22 -> 25 of 32 answers found, Midway 155 -> 168 of 242,
-harbor 99 -> 97 of 100."""
-
-
-def _rank_mix(vector: list[float], keyword: list[float]) -> list[float]:
+def _rank_mix(*score_lists: list[float]) -> list[float]:
     """Reciprocal rank fusion: each list ranks the rounds, and a round scores
-    weight/(K + rank) in every list that found it (a keyword score of 0 found
-    nothing). Ranks, not raw scores, so the two scales need no conversion."""
-    mixed = [0.0] * len(vector)
-    for scores, weight in ((vector, 1.0), (keyword, KEYWORD_WEIGHT)):
+    1/(K + rank) in every list that found it (a keyword score of 0 found nothing).
+    Ranks, not raw scores, so vector and keyword scales need no weight between them."""
+    mixed = [0.0] * len(score_lists[0])
+    for scores in score_lists:
         order = sorted((i for i, s in enumerate(scores) if s > 0), key=lambda i: -scores[i])
         for rank, i in enumerate(order, 1):
-            mixed[i] += weight / (RANK_MIX_K + rank)
+            mixed[i] += 1.0 / (RANK_MIX_K + rank)
     return mixed
 
 
