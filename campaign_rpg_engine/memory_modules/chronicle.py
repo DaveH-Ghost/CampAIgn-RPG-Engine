@@ -257,14 +257,27 @@ MAX_OTHER_NAMES = 12
 """How many other names and spellings a person's card keeps (Jan 2 2027)."""
 
 
+_KANA_SPELLINGS = (("ー", ""), ("・", ""), ("ウィ", "イ"), ("ウェ", "エ"), ("ウォ", "オ"),
+                   ("ヴァ", "バ"), ("ヴィ", "ビ"), ("ヴェ", "ベ"), ("ヴォ", "ボ"), ("ヴ", "ブ"))
+"""Katakana spellings of one foreign name that differ only by long-vowel marks or
+these sound pairs (Jan 2 2027: the card listed オーエン, a question wrote オーウェン)."""
+
+
+def _plain_kana(text: str) -> str:
+    for old, new in _KANA_SPELLINGS:
+        text = text.replace(old, new)
+    return text
+
+
 def _names_in(name: str, text: str) -> bool:
     """*name* appears in *text*: as a whole word, or anywhere for Japanese, Chinese and
-    Korean, which have no spaces ("オーウェンさん" names オーウェン)."""
+    Korean, which have no spaces ("オーウェンさん" names オーウェン), allowing the usual
+    katakana spelling differences."""
     name = name.strip()
     if not name:
         return False
     if _CJK.search(name):
-        return name in text
+        return _plain_kana(name) in _plain_kana(text)
     return re.search(rf"\b{re.escape(name)}\b", text, re.IGNORECASE) is not None
 
 

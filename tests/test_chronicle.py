@@ -577,6 +577,8 @@ def test_other_names_bring_up_a_card():
     assert chron._names_in("オーウェン", "オーウェンさんの会社はどこ？")
     assert chron._names_in("Owen", "Owen's office") and not chron._names_in("Owen", "Owens")
     assert not chron._names_in("", "anything")
+    assert chron._names_in("オーエン", "オーウェンさんの会社は？")  # one name, two spellings
+    assert chron._names_in("ビクター", "ヴィクターさん") and not chron._names_in("ケンジ", "ケーキ")
     module = chron.ChronicleModule()
     module._cards = {"agent_owen": {"name": "Owen", "score": 1, "summary": "Designs trains.",
                                     "names": ["オーウェン", "オーエン"]}}
