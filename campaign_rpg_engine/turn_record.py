@@ -24,6 +24,8 @@ class TurnStep:
     """Passive line is an engine fact (see ``ActionOutcome.fact``)."""
     about: tuple[str, ...] = ()
     """Agent ids the passive line is about."""
+    nothing_happened: bool = False
+    """The action failed or found nothing (see ``ActionOutcome.nothing_happened``)."""
     speech: SpeechLine | None = None
     """For a speak step that was heard: who it was said to and its tone (used to
     decide who hears the words when the turn is committed). For a listen step:

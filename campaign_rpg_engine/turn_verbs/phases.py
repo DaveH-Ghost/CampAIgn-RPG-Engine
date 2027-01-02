@@ -46,6 +46,7 @@ def _in_range_of_agent(agent: Agent, target: Agent, action_range: int) -> bool:
 def _too_far_message(target: Agent, verb_id: str) -> ActionOutcome:
     return ActionOutcome(
         result=(f"Unfortunately you are too far from {target.name} to {verb_id}."),
+        nothing_happened=True,
     )
 
 

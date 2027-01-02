@@ -67,6 +67,8 @@ LEFT_OUT_KINDS = frozenset({"move", "talking", "listen"})
 """Witnessed kinds that make no memory (M3): moving about, "A is talking to B",
 "A listens to B"."""
 LEFT_OUT_OWN_KINDS = frozenset({"move"})
+"""The character's own steps that make no memory line. Steps that failed or found nothing
+(``nothing_happened``: "That object does not exist.") are left out too (Jan 2 2027)."""
 CARD_EVERY = 8
 """Rounds between card updates (R2)."""
 CARD_MAX_CHARS = 500
@@ -464,7 +466,7 @@ class ChronicleModule:
         self._present = {agent_id for agent_id, _name in ctx.nearby_agents}
         current = self._round_for(ctx.stamp, ctx.area_id, ctx.zones)
         for step in record.steps:
-            if step.kind in LEFT_OUT_OWN_KINDS or not step.result.strip():
+            if step.kind in LEFT_OUT_OWN_KINDS or step.nothing_happened or not step.result.strip():
                 continue
             current.lines.append(step.result.strip())
             if step.speech is not None and not step.speech.shout:

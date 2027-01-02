@@ -25,6 +25,8 @@ def serialize_turn_step(step: TurnStep) -> dict[str, Any]:
         data["fact"] = True
     if step.about:
         data["about"] = list(step.about)
+    if step.nothing_happened:
+        data["nothing_happened"] = True
     return data
 
 
@@ -40,6 +42,7 @@ def deserialize_turn_step(data: dict[str, Any]) -> TurnStep:
         passive_witness_exclude_agent_ids=tuple(str(x) for x in exclude_raw),
         fact=bool(data.get("fact", False)),
         about=tuple(str(x) for x in data.get("about") or ()),
+        nothing_happened=bool(data.get("nothing_happened", False)),
     )
 
 

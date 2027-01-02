@@ -112,6 +112,17 @@ def test_moves_and_rounds_with_nothing_kept_make_no_memory():
     assert len(_module(session, pip).rounds()) == 1
 
 
+def test_failed_steps_make_no_memory_line_but_results_stay():
+    session, explorer, pip, ottilie = _scene()
+    missing = session.run_compound_turn(_turn(look="obj_nothing_here"), agent_id=explorer)
+    assert missing.record.steps[0].nothing_happened
+    assert "anything like that" in missing.record.steps[0].result  # the character is still told
+    assert len(_module(session, explorer).rounds()) == 0
+    session.run_compound_turn(_turn(look=pip), agent_id=explorer)
+    assert "You looked at Pip. A boy." in _desk(session, explorer)  # a real result stays
+    assert "Explorer examines Pip" in _desk(session, ottilie)  # and witnesses still see it
+
+
 def test_the_day_word_is_worked_out_fresh():
     session, explorer, pip, ottilie = _scene()
     ids = (explorer, pip, ottilie)
@@ -564,3 +575,17 @@ def test_card_update_reads_and_keeps_other_names():
     module._apply_cards(([{"agent_id": "agent_owen", "name": "Owen", "delta": 0, "summary": "",
                            "names": ["オーウェン", "オーエン"]}], None), snapshot)
     assert module._cards["agent_owen"]["names"] == ["オーエン", "オーウェン"]
+
+
+def test_nothing_happened_is_saved_with_a_turn_step():
+    from campaign_rpg_engine.memory_modules.serialization import (
+        deserialize_turn_step,
+        serialize_turn_step,
+    )
+    from campaign_rpg_engine.turn_record import TurnStep
+
+    step = TurnStep("look", "r", None, None, "That object does not exist.", nothing_happened=True)
+    assert deserialize_turn_step(serialize_turn_step(step)).nothing_happened
+    plain = TurnStep("look", "r", None, None, "You looked at Pip.")
+    assert "nothing_happened" not in serialize_turn_step(plain)
+    assert not deserialize_turn_step(serialize_turn_step(plain)).nothing_happened

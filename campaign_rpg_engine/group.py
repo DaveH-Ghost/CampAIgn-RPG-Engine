@@ -107,7 +107,8 @@ def join_group(
     if action.max_people and len(members) >= action.max_people:
         return ActionOutcome(
             result=f"There's no room to {words} ({obj.name}): "
-            f"{names_text([m.name for m in members])} already are."
+            f"{names_text([m.name for m in members])} already are.",
+            nothing_happened=True,
         )
     start = members[0].busy.get("start_round") if members else None
     joined = int(getattr(session, "session_turn", 0)) * 1000 + len(members)

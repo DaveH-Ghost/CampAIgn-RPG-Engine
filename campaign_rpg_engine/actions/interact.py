@@ -109,6 +109,7 @@ def _too_far_message(obj: Object, action: ObjectAction) -> ActionOutcome:
 
     return ActionOutcome(
         result=(f"Unfortunately you are too far from {obj.name} to {action.name}."),
+        nothing_happened=True,
     )
 
 
@@ -276,6 +277,7 @@ def _execute_interact_action(
     if not _in_range(agent, obj, action):
         return ActionOutcome(
             result=(f"Unfortunately you are too far from {obj.name} to {action_name}."),
+            nothing_happened=True,
         )
 
     object_area = source_area_id or ""
@@ -335,7 +337,7 @@ def validate_interact_request(
     obj = area.get_object_by_id(target_id)
 
     if obj is None:
-        return ActionOutcome(result="That object does not exist.")
+        return ActionOutcome(result="That object does not exist.", nothing_happened=True)
 
     action = obj.actions.get(action_name)
 
@@ -353,21 +355,25 @@ def validate_interact_request(
             hint = f" {obj.name} has no interact actions. For roleplay, use action emote instead."
         return ActionOutcome(
             result=(f"'{action_name}' is not an action you can perform on {obj.name}.{hint}"),
+            nothing_happened=True,
         )
 
     if action.kind == "trigger":
         return ActionOutcome(
             result=(f"'{action_name}' is a trigger, not an interact action on {obj.name}."),
+            nothing_happened=True,
         )
 
     if not action.enabled:
         return ActionOutcome(
             result=(f"'{action_name}' is not available on {obj.name}."),
+            nothing_happened=True,
         )
 
     if not is_object_in_passive_vision(agent, area, target_id):
         return ActionOutcome(
             result=f"You can't reach {obj.name} from here.",
+            nothing_happened=True,
         )
 
     return obj, action

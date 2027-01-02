@@ -71,6 +71,7 @@ def _make_step(
         fact=outcome.fact,
         about=tuple(outcome.about),
         speech=outcome.speech,
+        nothing_happened=outcome.nothing_happened,
     )
 
 
@@ -409,7 +410,9 @@ def execute_action_phase(
             _make_step(
                 "verb",
                 turn.reasoning,
-                ActionOutcome(result=f"({turn.dropped_action}.)", passive_result=""),
+                ActionOutcome(
+                    result=f"({turn.dropped_action}.)", passive_result="", nothing_happened=True
+                ),
             )
         )
 

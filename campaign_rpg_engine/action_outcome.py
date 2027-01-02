@@ -39,3 +39,10 @@ class ActionOutcome:
 
     speech: SpeechLine | None = None
     """For say/shout: the line, so the right people hear it (see ``campaign_rpg_engine.speech``)."""
+
+    nothing_happened: bool = False
+    """
+    The action failed or found nothing ("That object does not exist.", "You don't see
+    anything like that to look at."). The actor is still told; memory modules may leave
+    the line out of memories (Jan 2 2027: Chronicle does).
+    """

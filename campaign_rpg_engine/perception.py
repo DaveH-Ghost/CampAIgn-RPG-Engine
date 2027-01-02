@@ -433,12 +433,16 @@ def perform_look(agent: Agent, area: Area, target_id: str) -> ActionOutcome:
     """
     visible_ids = get_visible_look_target_ids(agent, area)
     if target_id not in visible_ids:
-        return ActionOutcome(result="You don't see anything like that to look at.")
+        return ActionOutcome(
+            result="You don't see anything like that to look at.", nothing_happened=True
+        )
 
     if target_id.startswith("obj_"):
         obj = area.get_object_by_id(target_id)
         if obj is None:
-            return ActionOutcome(result="You don't see anything like that to look at.")
+            return ActionOutcome(
+                result="You don't see anything like that to look at.", nothing_happened=True
+            )
         name = obj.name
         detailed = obj.description
         # Objects read as common nouns ("the ceramic ball").
@@ -446,13 +450,17 @@ def perform_look(agent: Agent, area: Area, target_id: str) -> ActionOutcome:
     elif target_id.startswith("agent_"):
         other = area.get_agent_by_id(target_id)
         if other is None or other.id == agent.id:
-            return ActionOutcome(result="You don't see anything like that to look at.")
+            return ActionOutcome(
+                result="You don't see anything like that to look at.", nothing_happened=True
+            )
         name = other.name
         detailed = other.description
         # Agents are named, so no "the" and keep their capitalization ("Grixa").
         label = name
     else:
-        return ActionOutcome(result="You don't see anything like that to look at.")
+        return ActionOutcome(
+            result="You don't see anything like that to look at.", nothing_happened=True
+        )
 
     passive_result = f"{agent.name} examines {name}."
 
@@ -462,6 +470,7 @@ def perform_look(agent: Agent, area: Area, target_id: str) -> ActionOutcome:
         return ActionOutcome(
             result=f"You don't notice anything more about {label}.",
             passive_result=passive_result,
+            nothing_happened=True,
         )
 
     agent.memory.mark_looked_at(target_id)

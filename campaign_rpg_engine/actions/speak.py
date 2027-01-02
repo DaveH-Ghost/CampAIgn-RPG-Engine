@@ -54,7 +54,7 @@ def speak(
     else:
         targets = resolve_speech_targets(agent, area, to)
         if not targets:
-            return ActionOutcome(result=SAY_NO_TARGET_RESULT)
+            return ActionOutcome(result=SAY_NO_TARGET_RESULT, nothing_happened=True)
         line = SpeechLine(
             speaker_id=agent.id,
             speaker_name=agent.name,
@@ -95,10 +95,14 @@ def listen(
         None,
     )
     if other is None:
-        return ActionOutcome(result=f"There is nobody called {key!r} here to listen to.")
+        return ActionOutcome(
+            result=f"There is nobody called {key!r} here to listen to.", nothing_happened=True
+        )
     line = state.talking.get(other.id) if state is not None else None
     if line is None or other.inactive:
-        return ActionOutcome(result=f"{other.name} isn't talking to anyone right now.")
+        return ActionOutcome(
+            result=f"{other.name} isn't talking to anyone right now.", nothing_happened=True
+        )
     state.listening[agent.id] = other.id
     # The last line was said to the listener: they heard it already, so it
     # isn't repeated (the listening still brings what others say to them).
@@ -111,4 +115,6 @@ def listen(
         # The line heard, so a memory module can keep the words and leave out
         # the listening itself (like a move).
         speech=None if already_heard else line,
+        # Already heard: the character learns nothing new, so memory leaves it out.
+        nothing_happened=already_heard,
     )
