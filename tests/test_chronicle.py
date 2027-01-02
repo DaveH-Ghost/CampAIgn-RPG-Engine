@@ -409,7 +409,60 @@ def test_a_hit_is_kept_when_its_neighbours_do_not_fit():
     module._rounds = [before, hit, after]
     module._scores = lambda rounds: [1.0 if r is hit else 0.0 for r in rounds]
     assert module._round_tokens(hit) + module._round_tokens(before) > 150
+    assert module._lookup_split() == ([hit], [before, after])  # neighbours fit as headers
+    module.budget = 60  # lookup room: 15 tokens, only the find fits
+    assert module._round_tokens(hit) <= 15
     assert module._lookups() == [hit]
+
+
+def _trail_scene():
+    module = chron.ChronicleModule(budget=4000, crop=False)
+    chat = ["Filler: " + "the rain keeps falling on the long grey street " * 3]
+    rounds = [
+        chron.ChronicleRound(round=1, clock=None, area="home", lines=chat, dropped=True),
+        chron.ChronicleRound(round=2, clock=None, area="track", lines=["Number 27."], dropped=True),
+        chron.ChronicleRound(round=3, clock=None, area="market", lines=chat, dropped=True),
+        chron.ChronicleRound(round=4, clock=None, area="cafe", lines=["Chat now."]),
+    ]
+    module._rounds = rounds
+    return module, rounds
+
+
+def test_a_neighbour_shows_only_its_header():
+    module, rounds = _trail_scene()
+    home, track, market, _cafe = rounds
+    module._scores = lambda rs: [1.0 if r is track else 0.0 for r in rs]
+    desk = module.render(None)
+    assert "Number 27." in desk
+    assert "Filler:" not in desk  # the neighbours' lines stay off the desk
+    assert desk.count(chron.TRAIL_LINE) == 2
+    for block in desk.split("\n\n"):  # every header has a line of its own under it
+        assert len(block.splitlines()) >= 2
+    assert f"Round 1, home:\n- {chron.TRAIL_LINE}" in desk
+    assert module._trail_tokens(home) < module._round_tokens(home)
+
+
+def test_a_neighbour_that_is_a_find_too_shows_in_full():
+    module, rounds = _trail_scene()
+    home, track, market, _cafe = rounds
+    module._scores = lambda rs: [{id(track): 1.0, id(market): 0.5}.get(id(r), 0.0) for r in rs]
+    hits, trail = module._lookup_split()
+    assert hits == [track, market] and trail == [home]  # market moved from trail to finds
+    desk = module.render(None)
+    assert desk.count(chron.TRAIL_LINE) == 1
+    assert desk.count("Filler:") == 1  # market in full, home as a header
+
+
+def test_recent_memories_are_never_cut_to_a_header():
+    module, rounds = _trail_scene()
+    _home, track, market, cafe = rounds
+    market.dropped = False  # still recent: shown in full, never a neighbour
+    module._scores = lambda rs: [1.0 if r is track else 0.0 for r in rs]
+    hits, trail = module._lookup_split()
+    assert market not in trail and cafe not in trail
+    desk = module.render(None)
+    assert desk.count(chron.TRAIL_LINE) == 1  # only home
+    assert "Filler:" in desk  # market's lines, in full
 
 
 def test_keyword_search_marks_down_long_memories():

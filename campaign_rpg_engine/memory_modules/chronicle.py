@@ -96,6 +96,8 @@ CROP_FIT = float(_CROP_SETTINGS.get("fit", 1.0))
 """A judged memory stays if its fit with now is CROP_STRONG+ spreads above average, or
 CROP_FIT+ with importance at or above the character's median; otherwise it's hidden (can
 come back by search). CROP_FIT was 0.6 until Jan 1 2027. All three are set in chronicle.toml."""
+TRAIL_LINE = "(only the time, place and who was there are shown for this memory)"
+"""Under a neighbour's header on the desk (Jan 2 2027)."""
 PLACES_SHOWN = 5
 """Most recent places with a card on the desk (A3)."""
 PLACE_PREFIX = "place:"
@@ -525,6 +527,14 @@ class ChronicleModule:
         """As the desk shows it."""
         return self._full_text(memory)
 
+    def _format_trail(self, memory: ChronicleRound) -> str:
+        """A neighbour on the desk: its header and one line saying only that much shows,
+        so two headers never run together."""
+        return f"{self._header(memory)}\n- {TRAIL_LINE}"
+
+    def _trail_tokens(self, memory: ChronicleRound) -> int:
+        return estimate_tokens(self._format_trail(memory))
+
     def _full_text(self, memory: ChronicleRound) -> str:
         """Header and every line: what gets embedded and sent to the card update."""
         return "\n".join([self._header(memory), *(f"- {line}" for line in memory.lines)])
@@ -573,8 +583,14 @@ class ChronicleModule:
             self._crop_recent()
         if self._rounds:
             shown = {id(r) for r in self._rounds if not r.dropped and r.lines}
-            shown |= {id(r) for r in self._lookups()}
-            blocks = [self._format_round(r) for r in self._rounds if id(r) in shown]
+            hits, trail = self._lookup_split()
+            shown |= {id(r) for r in hits}
+            trail_ids = {id(r) for r in trail} - shown
+            blocks = [
+                self._format_trail(r) if id(r) in trail_ids else self._format_round(r)
+                for r in self._rounds
+                if id(r) in shown or id(r) in trail_ids
+            ]
         if self.cards:
             area = getattr(ctx, "area", None)
             present = (
@@ -766,32 +782,45 @@ class ChronicleModule:
         return query
 
     def _lookups(self) -> list[ChronicleRound]:
-        """Old rounds brought back by fit with now, each with its neighbours (M7),
-        up to a quarter of the budget. The hit goes in first; its neighbours only
-        take room that's left, so context never pushes out a match (Jan 1 2027: the
-        race number was lost when a hit's neighbours didn't fit)."""
+        """Every old round on the desk by lookup: real finds and their neighbours."""
+        hits, trail = self._lookup_split()
+        return hits + trail
+
+    def _lookup_split(self) -> tuple[list[ChronicleRound], list[ChronicleRound]]:
+        """Old rounds brought back by fit with now (the finds), each with its
+        neighbours (M7, the trail), up to a quarter of the budget. A find goes in
+        first; its neighbours only take room that's left, so context never pushes
+        out a match (Jan 1 2027: the race number was lost when a hit's neighbours
+        didn't fit). A neighbour shows only its time, place and who (Jan 2 2027,
+        Dave: it's there to say where you were before and after); a neighbour that
+        is a find too shows in full."""
         dropped = [r for r in self._rounds if r.dropped]
         if not dropped:
-            return []
+            return [], []
         scores = self._scores(dropped)
         room = self.budget // LOOKUP_SHARE
-        picked: list[ChronicleRound] = []
+        hits: list[ChronicleRound] = []
+        trail: list[ChronicleRound] = []
         for _score, hit in sorted(zip(scores, dropped, strict=True), key=lambda p: -p[0]):
             if _score <= 0:
                 break
-            if hit not in picked:
+            if hit not in hits:
                 cost = self._round_tokens(hit)
+                if hit in trail:  # already here as a neighbour: pay for the rest
+                    cost -= self._trail_tokens(hit)
                 if cost > room:
                     continue
-                picked.append(hit)
+                if hit in trail:
+                    trail.remove(hit)
+                hits.append(hit)
                 room -= cost
             for near in self._neighbours(hit):
-                if near.dropped and near not in picked:
-                    cost = self._round_tokens(near)
+                if near.dropped and near not in hits and near not in trail:
+                    cost = self._trail_tokens(near)
                     if cost <= room:
-                        picked.append(near)
+                        trail.append(near)
                         room -= cost
-        return picked
+        return hits, trail
 
     def _neighbours(self, hit: ChronicleRound) -> list[ChronicleRound]:
         """The nearest round before and after *hit* in a different spot (M7)."""
